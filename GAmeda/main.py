@@ -1,16 +1,14 @@
-
-
 import pygame
 import random
 import math
 from pathlib import Path
-from controls import Controls
 
 pygame.init()
 
 # окно
 WIDTH = 960
 HEIGHT = 640
+FPS = 60
 
 # размер карты
 MAP_WIDTH = 100
@@ -54,11 +52,9 @@ textures = {
     "water": load_textures("water.png")
 }
 
-#генерация
+# генерация
 
 random.seed(42)
-
-    # ширина, высота
 
 islands = [
     (20, 20, 10, 8, "grass"),
@@ -104,28 +100,82 @@ for y in range(MAP_HEIGHT):
     world.append(row)
 
 
-# тут игрок
+# анимации персонажа
+
+BASE_DIR = Path(__file__).parent
+
+PLAYER_FRAME_SIZE = (48, 86)
+ANIM_SPEED = 0.12
+PLAYER_SPEED = 250
+
+player_folders = {
+    ("idle", "down"):  "Slava_Idle/Front_Idle",
+    ("idle", "up"):    "Slava_Idle/Back_Idle",
+    ("idle", "left"):  "Slava_Idle/Side_Idle",
+    ("idle", "right"): "Slava_Idle/Side_Idle",
+
+    ("walk", "down"):  "Slava_walk/Front_Walk",
+    ("walk", "up"):    "Slava_walk/Back_Walk",
+    ("walk", "left"):  "Slava_walk/Side_Walk",
+    ("walk", "right"): "Slava_walk/Side_Walk",
+}
+
+
+def load_frames(folder_name):
+
+    folder = BASE_DIR / folder_name
+
+    if not folder.exists():
+        raise FileNotFoundError(
+            f"Нет папки с анимацией: {folder}"
+        )
+
+    files = sorted(folder.glob("*.png"))
+
+    if not files:
+        raise FileNotFoundError(
+            f"В папке нет png: {folder}"
+        )
+
+    frames = []
+
+    for f in files:
+        img = pygame.image.load(str(f)).convert_alpha()
+        img = pygame.transform.scale(img, PLAYER_FRAME_SIZE)
+        frames.append(img)
+
+    return frames
+
+
+player_frames = {}
+
+for key, folder_name in player_folders.items():
+    player_frames[key] = load_frames(folder_name)
+
+
+# игрок
 
 player_x = 20 * TILE_SIZE
 player_y = 20 * TILE_SIZE
 
-player_speed = 80
+player_state = "idle"
+player_direction = "down"
+player_frame_index = 0
+player_timer = 0.0
+player_flip = False
 
-#PLAYER_SIZE =
-#
 
+# камера
 
-#камера
 camera_x = 0
 camera_y = 0
-#
-#
 
 
 # Отрисовка карты
+
 def draw_world():
 
-    start_x =max(0, int(camera_x // TILE_SIZE))
+    start_x = max(0, int(camera_x // TILE_SIZE))
     start_y = max(0, int(camera_y // TILE_SIZE))
 
     end_x = min(
@@ -134,7 +184,7 @@ def draw_world():
     )
 
     end_y = min(
-        MAP_WIDTH,
+        MAP_HEIGHT,
         int((camera_y + HEIGHT) // TILE_SIZE) + 2
     )
 
@@ -154,22 +204,115 @@ def draw_world():
 
             screen.blit(textures[tile], (screen_x, screen_y))
 
+
+# Отрисовка персонажа
+
+def draw_player():
+
+    frames = player_frames[(player_state, player_direction)]
+
+    img = frames[player_frame_index % len(frames)]
+
+    if player_flip:
+        img = pygame.transform.flip(img, True, False)
+
+    screen_x = int(
+        player_x - camera_x - img.get_width() // 2
+    )
+
+    screen_y = int(
+        player_y - camera_y - img.get_height() // 2
+    )
+
+    screen.blit(img, (screen_x, screen_y))
+
+
 # Ещё один цикл игровой ( только уже главный )
 
 running = True
 
 while running:
-   FPS = 60
-   PLAYER_SIZE = 48
-   dt = clock.tick(FPS) / 1000
-      for event in pygame.event.get():
+
+    dt = clock.tick(FPS) / 1000
+
+    for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
 
+    # движение
+
+    keys = pygame.key.get_pressed()
+
+    dx = 0
+    dy = 0
+
+    if keys[pygame.K_w]:
+        dy -= 1
+
+    if keys[pygame.K_s]:
+        dy += 1
+
+    if keys[pygame.K_a]:
+        dx -= 1
+
+    if keys[pygame.K_d]:
+        dx += 1
+
+    if dx != 0 and dy != 0:
+        dx /= math.sqrt(2)
+        dy /= math.sqrt(2)
+
+    player_x += dx * PLAYER_SPEED * dt
+    player_y += dy * PLAYER_SPEED * dt
+
+    player_x = max(
+        0,
+        min(player_x, MAP_WIDTH * TILE_SIZE)
+    )
+
+    player_y = max(
+        0,
+        min(player_y, MAP_HEIGHT * TILE_SIZE)
+    )
+
+    # выбор анимации
+
+    if dx == 0 and dy == 0:
+        new_state = "idle"
+        new_direction = player_direction
+    else:
+        new_state = "walk"
+
+        if abs(dy) >= abs(dx):
+            new_direction = "down" if dy > 0 else "up"
+        else:
+            new_direction = "right" if dx > 0 else "left"
+
+    if new_state != player_state or new_direction != player_direction:
+        player_state = new_state
+        player_direction = new_direction
+        player_frame_index = 0
+        player_timer = 0.0
+
+    frames = player_frames[(player_state, player_direction)]
+
+    player_timer += dt
+
+    if player_timer >= ANIM_SPEED:
+        player_timer = 0.0
+        player_frame_index = (
+            player_frame_index + 1
+        ) % len(frames)
+
+    # боковой спрайт смотрит налево,
+    # значит вправо нужно зеркалить
+
+    player_flip = (player_direction == "right")
 
     # ура камера
+
     camera_x = player_x - WIDTH / 2
-    camera_y = player_y - HEIGHT / 1
+    camera_y = player_y - HEIGHT / 2
 
     camera_x = max(
         0,
@@ -187,24 +330,13 @@ while running:
         )
     )
 
-
-
     # так дальше отрисовка
+
     screen.fill((30, 80, 120))
 
     draw_world()
 
-    # персона
-    pygame.draw.circle(
-        screen,
-        (190, 55, 55),
-        (
-            int(player_x - camera_x),
-            int(player_y - camera_y)
-        ),
-        PLAYER_SIZE // 2
-
-        )
+    draw_player()
 
     pygame.display.flip()
 
