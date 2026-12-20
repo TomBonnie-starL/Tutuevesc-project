@@ -4,6 +4,7 @@ import pygame
 import random
 import math
 from pathlib import Path
+from controls import Controls
 
 pygame.init()
 
@@ -134,7 +135,7 @@ def draw_world():
 
     end_y = min(
         MAP_WIDTH,
-        int((camera_y + WIDTH) // TILE_SIZE) + 2
+        int((camera_y + HEIGHT) // TILE_SIZE) + 2
     )
 
     for y in range(start_y, end_y):
@@ -158,8 +159,10 @@ def draw_world():
 running = True
 
 while running:
-    dt = clock.tick(FPS) / 1000
-    for event in pygame.event.get():
+   FPS = 60
+   PLAYER_SIZE = 48
+   dt = clock.tick(FPS) / 1000
+      for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
 
