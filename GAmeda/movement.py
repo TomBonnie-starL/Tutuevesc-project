@@ -1,4 +1,3 @@
-
 import pygame
 import math
 
@@ -10,6 +9,10 @@ class Controls:
         # Персонаж
         self.player = player
         self.speed = 250
+
+        # Направление движения (для анимации)
+        self.dx = 0
+        self.dy = 0
 
         # Инвентарь
         self.inventory = inventory if inventory is not None else [
@@ -150,6 +153,8 @@ class Controls:
     def update(self, dt, screen_size):
 
         if self.inventory_open or self.settings_open:
+            self.dx = 0
+            self.dy = 0
             return
 
         keys = pygame.key.get_pressed()
@@ -175,9 +180,12 @@ class Controls:
             dx /= math.sqrt(2)
             dy /= math.sqrt(2)
 
+        self.dx = dx
+        self.dy = dy
+
         # Перемещение
-        self.player.x += int(dx * self.speed * dt)
-        self.player.y += int(dy * self.speed * dt)
+        self.player.x += dx * self.speed * dt
+        self.player.y += dy * self.speed * dt
 
         # Не даём выйти за границы окна
         self.player.clamp_ip(
