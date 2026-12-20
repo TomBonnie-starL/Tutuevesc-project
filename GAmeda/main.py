@@ -1,14 +1,12 @@
 import pygame
 import random
 import math
+import re
 from pathlib import Path
-from movement import Controls
 
 pygame.init()
 
 # окно
-WIDTH = 960
-HEIGHT = 640
 FPS = 60
 
 # размер карты
@@ -17,7 +15,8 @@ MAP_HEIGHT = 100
 
 TILE_SIZE = 64
 
-screen = pygame.display.set_mode((WIDTH, HEIGHT))
+screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+WIDTH, HEIGHT = screen.get_size()
 pygame.display.set_caption("Alconautia")
 
 clock = pygame.time.Clock()
@@ -27,24 +26,19 @@ clock = pygame.time.Clock()
 
 TEXTURE_DIR = Path(__file__).parent / "textures"
 
+
 def load_textures(filename):
+    path = TEXTURE_DIR / filename
 
-   path = TEXTURE_DIR / filename
+    if not path.exists():
+        raise FileNotFoundError(
+            f"error иди ищи файлы, их нет {path}"
+        )
 
-   if not path.exists():
-       raise FileNotFoundError(
-           f"error иди ищи файлы, их нет {path}"
-       )
+    image = pygame.image.load(str(path)).convert()
+    image = pygame.transform.scale(image, (TILE_SIZE, TILE_SIZE))
+    return image
 
-
-   image = pygame.image.load(str(path)).convert()
-
-   image = pygame.transform.scale(
-       image,
-       (TILE_SIZE, TILE_SIZE),
-   )
-
-   return image
 
 textures = {
     "grass": load_textures("grass.png"),
@@ -69,32 +63,19 @@ world = []
 for y in range(MAP_HEIGHT):
     row = []
     for x in range(MAP_WIDTH):
-
         tile = "water"
-
         for cx, cy, rx, ry, biome in islands:
-
             dx = (x - cx) / rx
             dy = (y - cy) / ry
-
             distance = math.sqrt(dx ** 2 + dy ** 2)
 
-            # неровность берега
-
-            noise = random.Random(
-                x * 1000 + y
-            ).uniform(-0.08, 0.08)
+            noise = random.Random(x * 1000 + y).uniform(-0.08, 0.08)
 
             if distance < 1 + noise:
-
-                # берег
                 if distance < 0.78:
                     tile = "sand"
-
-                # внутрянка
                 else:
                     tile = biome
-
                 break
 
         row.append(tile)
@@ -105,7 +86,7 @@ for y in range(MAP_HEIGHT):
 
 BASE_DIR = Path(__file__).parent
 
-PLAYER_FRAME_SIZE = (48, 86)
+TARGET_PLAYER_HEIGHT = int(TILE_SIZE * 5)
 ANIM_SPEED = 0.12
 PLAYER_SPEED = 250
 
@@ -122,36 +103,72 @@ player_folders = {
 }
 
 
-def load_frames(folder_name):
+def natural_key(path):
+    return [
+        int(part) if part.isdigit() else part.lower()
+        for part in re.split(r"(\d+)", path.stem)
+    ]
 
+
+def list_pngs(folder_name):
     folder = BASE_DIR / folder_name
-
     if not folder.exists():
-        raise FileNotFoundError(
-            f"Нет папки с анимацией: {folder}"
-        )
-
-    files = sorted(folder.glob("*.png"))
-
+        raise FileNotFoundError(f"Нет папки с анимацией: {folder}")
+    files = sorted(folder.glob("*.png"), key=natural_key)
     if not files:
-        raise FileNotFoundError(
-            f"В папке нет png: {folder}"
-        )
+        raise FileNotFoundError(f"В папке нет png: {folder}")
+    return files
 
+
+reference_files = list_pngs(player_folders[("idle", "down")])
+reference_img = pygame.image.load(str(reference_files[0])).convert_alpha()
+SCALE = TARGET_PLAYER_HEIGHT / reference_img.get_height()
+
+max_w = 0
+max_h = 0
+for folder_name in player_folders.values():
+    for f in list_pngs(folder_name):
+        img = pygame.image.load(str(f)).convert_alpha()
+        w = max(1, int(img.get_width() * SCALE))
+        h = max(1, int(img.get_height() * SCALE))
+        if w > max_w:
+            max_w = w
+        if h > max_h:
+            max_h = h
+
+CANVAS_W = max_w
+CANVAS_H = max_h
+
+print(f"[anim] эталон: {reference_files[0].name} "
+      f"{reference_img.get_width()}x{reference_img.get_height()}, "
+      f"scale={SCALE:.3f}, canvas={CANVAS_W}x{CANVAS_H}")
+
+
+def load_frames(folder_name):
+    files = list_pngs(folder_name)
     frames = []
-
     for f in files:
         img = pygame.image.load(str(f)).convert_alpha()
-        img = pygame.transform.scale(img, PLAYER_FRAME_SIZE)
-        frames.append(img)
+        new_size = (
+            max(1, int(img.get_width() * SCALE)),
+            max(1, int(img.get_height() * SCALE)),
+        )
+        img = pygame.transform.scale(img, new_size)
 
+        canvas = pygame.Surface((CANVAS_W, CANVAS_H), pygame.SRCALPHA)
+        ox = (CANVAS_W - img.get_width()) // 2
+        oy = CANVAS_H - img.get_height()
+        canvas.blit(img, (ox, oy))
+        frames.append(canvas)
     return frames
 
 
 player_frames = {}
-
 for key, folder_name in player_folders.items():
     player_frames[key] = load_frames(folder_name)
+
+PLAYER_FRAME_HEIGHT = CANVAS_H
+PLAYER_FRAME_WIDTH = CANVAS_W
 
 
 # игрок
@@ -175,65 +192,40 @@ camera_y = 0
 # Отрисовка карты
 
 def draw_world():
-
     start_x = max(0, int(camera_x // TILE_SIZE))
     start_y = max(0, int(camera_y // TILE_SIZE))
 
-    end_x = min(
-        MAP_WIDTH,
-        int((camera_x + WIDTH) // TILE_SIZE) + 2
-    )
-
-    end_y = min(
-        MAP_HEIGHT,
-        int((camera_y + HEIGHT) // TILE_SIZE) + 2
-    )
+    end_x = min(MAP_WIDTH, int((camera_x + WIDTH) // TILE_SIZE) + 2)
+    end_y = min(MAP_HEIGHT, int((camera_y + HEIGHT) // TILE_SIZE) + 2)
 
     for y in range(start_y, end_y):
-
         for x in range(start_x, end_x):
-
             tile = world[y][x]
-
-            screen_x = int(
-                x * TILE_SIZE - camera_x
-            )
-
-            screen_y = int(
-                y * TILE_SIZE - camera_y
-            )
-
+            screen_x = int(x * TILE_SIZE - camera_x)
+            screen_y = int(y * TILE_SIZE - camera_y)
             screen.blit(textures[tile], (screen_x, screen_y))
 
 
 # Отрисовка персонажа
 
 def draw_player():
-
     frames = player_frames[(player_state, player_direction)]
-
     img = frames[player_frame_index % len(frames)]
 
     if player_flip:
         img = pygame.transform.flip(img, True, False)
 
-    screen_x = int(
-        player_x - camera_x - img.get_width() // 2
-    )
-
-    screen_y = int(
-        player_y - camera_y - img.get_height() // 2
-    )
+    screen_x = int(player_x - camera_x - PLAYER_FRAME_WIDTH // 2)
+    screen_y = int(player_y - camera_y - PLAYER_FRAME_HEIGHT)
 
     screen.blit(img, (screen_x, screen_y))
 
 
-# Ещё один цикл игровой ( только уже главный )
+# Ещё один цикл игровой
 
 running = True
 
 while running:
-
     dt = clock.tick(FPS) / 1000
 
     for event in pygame.event.get():
@@ -249,13 +241,10 @@ while running:
 
     if keys[pygame.K_w]:
         dy -= 1
-
     if keys[pygame.K_s]:
         dy += 1
-
     if keys[pygame.K_a]:
         dx -= 1
-
     if keys[pygame.K_d]:
         dx += 1
 
@@ -266,15 +255,8 @@ while running:
     player_x += dx * PLAYER_SPEED * dt
     player_y += dy * PLAYER_SPEED * dt
 
-    player_x = max(
-        0,
-        min(player_x, MAP_WIDTH * TILE_SIZE)
-    )
-
-    player_y = max(
-        0,
-        min(player_y, MAP_HEIGHT * TILE_SIZE)
-    )
+    player_x = max(0, min(player_x, MAP_WIDTH * TILE_SIZE))
+    player_y = max(0, min(player_y, MAP_HEIGHT * TILE_SIZE))
 
     # выбор анимации
 
@@ -298,45 +280,26 @@ while running:
     frames = player_frames[(player_state, player_direction)]
 
     player_timer += dt
+    while player_timer >= ANIM_SPEED:
+        player_timer -= ANIM_SPEED
+        player_frame_index = (player_frame_index + 1) % len(frames)
 
-    if player_timer >= ANIM_SPEED:
-        player_timer = 0.0
-        player_frame_index = (
-            player_frame_index + 1
-        ) % len(frames)
-
-    # боковой спрайт смотрит налево,
-    # значит вправо нужно зеркалить
-
+    # боковой спрайт смотрит налево
     player_flip = (player_direction == "right")
 
-    # ура камера
+    center_y = player_y - PLAYER_FRAME_HEIGHT / 2
 
     camera_x = player_x - WIDTH / 2
-    camera_y = player_y - HEIGHT / 2
+    camera_y = center_y - HEIGHT / 2
 
-    camera_x = max(
-        0,
-        min(
-            camera_x,
-            MAP_WIDTH * TILE_SIZE - WIDTH
-        )
-    )
+    camera_x = max(0, min(camera_x, MAP_WIDTH * TILE_SIZE - WIDTH))
+    camera_y = max(0, min(camera_y, MAP_HEIGHT * TILE_SIZE - HEIGHT))
 
-    camera_y = max(
-        0,
-        min(
-            camera_y,
-            MAP_HEIGHT * TILE_SIZE - HEIGHT
-        )
-    )
-
-    # так дальше отрисовка
+    # отрисовка
 
     screen.fill((30, 80, 120))
 
     draw_world()
-
     draw_player()
 
     pygame.display.flip()
