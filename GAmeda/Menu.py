@@ -2,6 +2,8 @@ import pygame
 import random
 import sys
 import math
+import subprocess
+from pathlib import Path
 
 pygame.init()
 
@@ -156,6 +158,21 @@ while running:
 
                         if btn == btn_exit:
                             running = False
+
+                        if btn == btn_play:
+                            pygame.mixer.music.stop()
+                            pygame.quit()
+
+                            main_path = Path(__file__).parent / "main.py"
+                            subprocess.run([sys.executable, str(main_path)])
+
+                            sys.exit()
+
+                        if btn == btn_settings:
+                            print("Настройки")
+
+                        if btn == btn_authors:
+                            print("Авторы")
 
     # Обновляем кнопки
     for btn in buttons:
