@@ -1,7 +1,6 @@
 import pygame
 import math
 
-
 class Controls:
 
     def __init__(self, player, inventory=None):
