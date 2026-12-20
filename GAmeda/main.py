@@ -2,6 +2,7 @@ import pygame
 import random
 import math
 from pathlib import Path
+from movement import Controls
 
 pygame.init()
 
