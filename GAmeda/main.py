@@ -39,7 +39,7 @@ def load_textures(filename):
 
    image = pygame.image.load(str(path)).convert()
 
-   image = pygame.transform,scale(
+   image = pygame.transform.scale(
        image,
        (TILE_SIZE, TILE_SIZE),
    )
