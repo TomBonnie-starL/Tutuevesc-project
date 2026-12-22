@@ -14,14 +14,14 @@ from health import Health
 # НАСТРОЙКИ МОБОВ
 # ============================================================
 
-TILE_SIZE = 64  # Размер одного блока в вашем main.py
+TILE_SIZE = 64
 
-SPAWN_RADIUS = 15 * TILE_SIZE       # Мобы появляются не дальше 15 блоков
-DESPAWN_RADIUS = 20 * TILE_SIZE     # Удаляются, если игрок дальше 20 блоков
-MIN_SPAWN_DISTANCE = 4 * TILE_SIZE  # Не появляются прямо рядом с игроком
+SPAWN_RADIUS = 15 * TILE_SIZE
+DESPAWN_RADIUS = 20 * TILE_SIZE
+MIN_SPAWN_DISTANCE = 4 * TILE_SIZE
 
-MAX_MOBS = 8                       # Максимальное количество мобов одновременно
-SPAWN_INTERVAL = 5.0               # Проверка появления каждые 5 секунд
+MAX_MOBS = 8
+SPAWN_INTERVAL = 5.0
 
 HOSTILE_DETECT_RADIUS = 7 * TILE_SIZE
 PLAYER_ATTACK_RADIUS = 1.5 * TILE_SIZE
@@ -33,13 +33,8 @@ HOSTILE_MAX_HEALTH = 60
 PEACEFUL_MAX_HEALTH = 30
 HOSTILE_DAMAGE = 8
 
-MOB_SIZE = 24                     # Размер коллизионной области моба
+MOB_SIZE = 24
 
-
-# ============================================================
-# ЗВУКИ МОБОВ — ВСТАВЬТЕ ПУТИ К СВОИМ ФАЙЛАМ ЗДЕСЬ
-# Оставьте None, если звук пока не готов.
-# ============================================================
 
 SOUND_PATHS = {
     "hostile_hit": None,
@@ -49,12 +44,7 @@ SOUND_PATHS = {
 }
 
 
-# ============================================================
-# ТЕКСТУРЫ МОБОВ
-# ============================================================
-
 def resource_path(relative_path):
-    """Возвращает абсолютный путь к ресурсу, работает и в .exe, и при запуске .py"""
     try:
         base_path = sys._MEIPASS
     except AttributeError:
@@ -79,12 +69,7 @@ MOB_SPRITE_SIZE = MOB_SIZE * 2
 MOB_ANIM_SPEED = 8.0
 
 
-# ============================================================
-# ЗАГРУЗКА ЗВУКОВ
-# ============================================================
-
 def load_sounds():
-    """Загружает звуки. Отсутствующие или неуказанные файлы пропускаются."""
     sounds = {}
     base_dir = Path(resource_path("."))
 
@@ -108,10 +93,6 @@ def load_sounds():
     return sounds
 
 
-# ============================================================
-# ЗАГРУЗКА ТЕКСТУР И АНИМАЦИЙ
-# ============================================================
-
 def natural_key(path):
     return [
         int(part) if part.isdigit() else part.lower()
@@ -133,11 +114,6 @@ def load_scaled_image(path):
 
 
 def load_textures():
-    """
-    Загружает кадры анимаций для мобов.
-    Возвращает словарь:
-        textures[mob_type][state] = [кадр, кадр, ...]
-    """
     textures = {}
 
     for mob_type, states in MOB_ANIM_FOLDERS.items():
@@ -159,10 +135,6 @@ def load_textures():
 
     return textures
 
-
-# ============================================================
-# КЛАСС ОДНОГО МОБА
-# ============================================================
 
 class Mob:
 
@@ -370,10 +342,6 @@ class Mob:
         self.update_animation(dt, moved)
 
 
-# ============================================================
-# МЕНЕДЖЕР МОБОВ
-# ============================================================
-
 class MobManager:
 
     def __init__(self, world, player_health=PLAYER_MAX_HEALTH):
@@ -472,101 +440,3 @@ class MobManager:
         position = self.find_spawn_position(player_x, player_y)
         if position is None:
             return False
-
-        if mob_type is None:
-            mob_type = random.choices(
-                ["peaceful", "hostile"],
-                weights=[75, 25],
-                k=1
-            )[0]
-
-        mob = Mob(position[0], position[1], mob_type)
-        mob._frames = self.textures.get(mob_type, {})
-        self.mobs.append(mob)
-        return True
-
-    def remove_far_mobs(self, player_x, player_y):
-        self.mobs = [
-            mob for mob in self.mobs
-            if mob.get_distance(player_x, player_y) <= DESPAWN_RADIUS
-        ]
-
-    def update(self, dt, player_x, player_y):
-        self.remove_far_mobs(player_x, player_y)
-
-        self.spawn_timer -= dt
-
-        if self.spawn_timer <= 0:
-            if len(self.mobs) < MAX_MOBS:
-                self.spawn_mob(player_x, player_y)
-
-            self.spawn_timer = SPAWN_INTERVAL
-
-        for mob in self.mobs:
-            mob.update(dt, self, player_x, player_y)
-
-        self.mobs = [mob for mob in self.mobs if mob.alive]
-
-    def draw(self, screen, camera_x, camera_y):
-        for mob in self.mobs:
-            if not mob.alive:
-                continue
-
-            screen_x = int(mob.x - camera_x)
-            screen_y = int(mob.y - camera_y)
-
-            frames = mob.get_frames()
-
-            if frames:
-                image = frames[mob.anim_frame % len(frames)]
-
-                flip = False
-                if mob.mob_type == "peaceful":
-                    flip = (mob.facing < 0)
-                else:
-                    flip = (mob.facing > 0)
-
-                if flip:
-                    image = pygame.transform.flip(image, True, False)
-
-                texture_rect = image.get_rect(
-                    center=(screen_x, screen_y)
-                )
-                screen.blit(image, texture_rect)
-            else:
-                color = (
-                    (190, 55, 55) if mob.mob_type == "hostile"
-                    else (235, 225, 175)
-                )
-                pygame.draw.circle(
-                    screen, color, (screen_x, screen_y), MOB_SIZE // 2
-                )
-
-            if mob.health < mob.max_health:
-                bar_width = 34
-                bar_height = 5
-                bar_x = screen_x - bar_width // 2
-                bar_y = screen_y - MOB_SIZE // 2 - 10
-
-                pygame.draw.rect(
-                    screen, (70, 30, 30),
-                    (bar_x, bar_y, bar_width, bar_height)
-                )
-
-                health_width = int(
-                    bar_width * mob.health / mob.max_health
-                )
-
-                pygame.draw.rect(
-                    screen, (50, 210, 70),
-                    (bar_x, bar_y, health_width, bar_height)
-                )
-
-    def draw_player_health(self, screen, x=20, y=20):
-        font = pygame.font.Font(resource_path("arial.ttf"), 24)
-        text = font.render(
-            f"HP: {self.player_health}/{self.player_max_health}",
-            True,
-            (255, 255, 255)
-        )
-        screen.blit(text, (x, y))
