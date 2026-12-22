@@ -394,18 +394,18 @@ def run_game():
         # Поверх ног рисуем текстуру воды (обрезанный тайл)
         if in_water:
             water_tile = textures["water"]
-            visible_leg_h = int(PLAYER_FRAME_HEIGHT * 0.22)
+            tile_h = water_tile.get_height()
 
-            # Берём нижнюю часть тайла воды по высоте visible_leg_h
+            visible_leg_h = min(int(PLAYER_FRAME_HEIGHT * 0.22), tile_h)
+
             water_src = pygame.Rect(
                 0,
-                water_tile.get_height() - visible_leg_h,
+                tile_h - visible_leg_h,
                 water_tile.get_width(),
                 visible_leg_h
             )
             water_part = water_tile.subsurface(water_src)
 
-            # Масштабируем по ширине спрайта
             water_part = pygame.transform.scale(
                 water_part,
                 (PLAYER_FRAME_WIDTH, visible_leg_h)
