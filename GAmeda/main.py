@@ -1,14 +1,47 @@
-import pygame
-import random
 import math
+import random
 import re
 import os
 import sys
-import noise
 from pathlib import Path
 
-from mobs import MobManager
-from combat import CombatManager
+import pygame
+
+from health import Health
+
+
+# ============================================================
+# НАСТРОЙКИ МОБОВ
+# ============================================================
+
+TILE_SIZE = 64
+
+SPAWN_RADIUS = 15 * TILE_SIZE
+DESPAWN_RADIUS = 20 * TILE_SIZE
+MIN_SPAWN_DISTANCE = 4 * TILE_SIZE
+
+MAX_MOBS = 8
+SPAWN_INTERVAL = 5.0
+
+HOSTILE_DETECT_RADIUS = 7 * TILE_SIZE
+PLAYER_ATTACK_RADIUS = 1.5 * TILE_SIZE
+
+PLAYER_MAX_HEALTH = 100
+PLAYER_DAMAGE = 10
+
+HOSTILE_MAX_HEALTH = 60
+PEACEFUL_MAX_HEALTH = 30
+HOSTILE_DAMAGE = 8
+
+MOB_SIZE = 24
+
+
+SOUND_PATHS = {
+    "hostile_hit": None,
+    "peaceful_hit": None,
+    "hostile_idle": None,
+    "peaceful_idle": None,
+}
 
 
 def resource_path(relative_path):
@@ -19,445 +52,489 @@ def resource_path(relative_path):
     return os.path.join(base_path, relative_path)
 
 
-def run_game():
-    pygame.init()
-    pygame.display.init()
-    if not pygame.mixer.get_init():
-        pygame.mixer.init()
+TEXTURE_DIR = Path(resource_path("."))
 
-    # окно
-    FPS = 60
+MOB_ANIM_FOLDERS = {
+    "hostile": {
+        "idle": "Eduard",
+        "walk": "Eduard",
+    },
+    "peaceful": {
+        "idle": "Chicken_Idle",
+        "walk": "Chicken_Walk",
+    },
+}
 
-    # размер карты
-    MAP_WIDTH = 500
-    MAP_HEIGHT = 500
+MOB_SPRITE_SIZE = MOB_SIZE * 2
+MOB_ANIM_SPEED = 8.0
 
-    TILE_SIZE = 64
 
-    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-    WIDTH, HEIGHT = screen.get_size()
-    pygame.display.set_caption("Alconautia")
+def load_sounds():
+    sounds = {}
+    base_dir = Path(resource_path("."))
 
-    clock = pygame.time.Clock()
+    for sound_name, sound_path in SOUND_PATHS.items():
+        if sound_path is None:
+            sounds[sound_name] = None
+            continue
 
-    # путь к папке текстур
-    TEXTURE_DIR = Path(resource_path("textures"))
+        path = base_dir / sound_path
 
-    def load_textures(filename):
-        path = TEXTURE_DIR / filename
-
-        if not path.exists():
-            raise FileNotFoundError(
-                f"error иди ищи файлы, их нет {path}"
-            )
-
-        image = pygame.image.load(str(path)).convert()
-        image = pygame.transform.scale(image, (TILE_SIZE, TILE_SIZE))
-        return image
-
-    textures = {
-        "grass": load_textures("grass.png"),
-        "sand": load_textures("sand.png"),
-        "stone": load_textures("stone.png"),
-        "water": load_textures("water.png")
-    }
-
-    # =======================
-    # генерация
-
-    WORLD_SEED = random.randint(0, 1000000)
-
-    TERRAIN_SCALE = 55.0
-    MOISTURE_SCALE = 35.0
-
-    world = []
-
-    for y in range(MAP_HEIGHT):
-        row = []
-
-        for x in range(MAP_WIDTH):
-
-            elevation = noise.pnoise2(
-                x / MOISTURE_SCALE,
-                y / MOISTURE_SCALE,
-                octaves=4,
-                persistence=0.5,
-                lacunarity=2.0,
-                base=WORLD_SEED
-            )
-
-            moisture = noise.pnoise2(
-                x / MOISTURE_SCALE,
-                y / MOISTURE_SCALE,
-                octaves=3,
-                persistence=0.5,
-                lacunarity=2.0,
-                base=WORLD_SEED + 100
-            )
-
-            if elevation < -0.08:
-                tile = "water"
-
-            elif elevation < 0.0015:
-                tile = "sand"
-
-            elif moisture < -0.25 and elevation < 0.05:
-                tile = "stone"
-
+        try:
+            if path.exists() and pygame.mixer.get_init():
+                sounds[sound_name] = pygame.mixer.Sound(str(path))
             else:
-                tile = "grass"
+                print(f"[MOBS] Звук не найден или mixer не запущен: {path}")
+                sounds[sound_name] = None
+        except pygame.error as error:
+            print(f"[MOBS] Не удалось загрузить звук {path}: {error}")
+            sounds[sound_name] = None
 
-            row.append(tile)
+    return sounds
 
-        world.append(row)
 
-    # ==========
-    # старьё
-    #random.seed(42)
-    #
-    #islands = [
-    #    (20, 20, 10, 8, "grass"),
-    #    (55, 25, 13, 9, "grass"),
-    #    (35, 65, 11, 10, "grass"),
-    #    (75, 72, 12, 10, "stone")
-    #]
-    #
-    #world = []
-    #
-    #for y in range(MAP_HEIGHT):
-    #    row = []
-    #    for x in range(MAP_WIDTH):
-    #        tile = "water"
-    #        for cx, cy, rx, ry, biome in islands:
-    #            dx = (x - cx) / rx
-    #            dy = (y - cy) / ry
-    #            distance = math.sqrt(dx ** 2 + dy ** 2)
-    #
-    #            noise = random.Random(x * 1000 + y).uniform(-0.08, 0.08)
-    #
-    #            if distance < 1 + noise:
-    #                if distance < 0.78:
-    #                    tile = "sand"
-    #                else:
-    #                    tile = biome
-    #                break
-    #
-    #        row.append(tile)
-    #    world.append(row)
-    # ===========================================
+def natural_key(path):
+    return [
+        int(part) if part.isdigit() else part.lower()
+        for part in re.split(r"(\d+)", path.stem)
+    ]
 
-    # менеджеры мобов и боя
-    mob_manager = MobManager(world)
-    combat_manager = CombatManager(mob_manager)
 
-    # анимации персонажа
-    BASE_DIR = Path(resource_path("."))
+def list_pngs(folder_name):
+    folder = TEXTURE_DIR / folder_name
+    if not folder.exists():
+        return []
+    files = sorted(folder.glob("*.png"), key=natural_key)
+    return files
 
-    TARGET_PLAYER_HEIGHT = int(TILE_SIZE * 5)
-    ANIM_SPEED = 0.12
-    PLAYER_SPEED = 250
 
-    player_folders = {
-        ("idle", "down"):  "Slava_Idle/Front_Idle",
-        ("idle", "up"):    "Slava_Idle/Back_Idle",
-        ("idle", "left"):  "Slava_Idle/Side_Idle",
-        ("idle", "right"): "Slava_Idle/Side_Idle",
+def load_scaled_image(path):
+    image = pygame.image.load(str(path)).convert_alpha()
+    return pygame.transform.scale(image, (MOB_SPRITE_SIZE, MOB_SPRITE_SIZE))
 
-        ("walk", "down"):  "Slava_walk/Front_Walk",
-        ("walk", "up"):    "Slava_walk/Back_Walk",
-        ("walk", "left"):  "Slava_walk/Side_Walk",
-        ("walk", "right"): "Slava_walk/Side_Walk",
-    }
 
-    def natural_key(path):
-        return [
-            int(part) if part.isdigit() else part.lower()
-            for part in re.split(r"(\d+)", path.stem)
+def load_textures():
+    textures = {}
+
+    for mob_type, states in MOB_ANIM_FOLDERS.items():
+        textures[mob_type] = {}
+        for state, folder_name in states.items():
+            files = list_pngs(folder_name)
+            if not files:
+                print(f"[MOBS] Нет png в папке: {TEXTURE_DIR / folder_name}")
+                textures[mob_type][state] = []
+                continue
+
+            frames = []
+            for f in files:
+                try:
+                    frames.append(load_scaled_image(f))
+                except (pygame.error, FileNotFoundError) as error:
+                    print(f"[MOBS] Не удалось загрузить {f}: {error}")
+            textures[mob_type][state] = frames
+
+    return textures
+
+
+class Mob:
+
+    def __init__(self, x, y, mob_type):
+        self.x = float(x)
+        self.y = float(y)
+        self.mob_type = mob_type
+
+        self.speed = 105 if mob_type == "hostile" else 65
+
+        max_health = (
+            HOSTILE_MAX_HEALTH if mob_type == "hostile"
+            else PEACEFUL_MAX_HEALTH
+        )
+        self.health_component = Health(max_health)
+
+        self.wander_timer = 0.0
+        self.ambient_timer = random.uniform(3.0, 8.0)
+
+        self.target_x = self.x
+        self.target_y = self.y
+
+        self.direction_x = 0.0
+        self.direction_y = 0.0
+
+        self.facing = 1
+
+        self.state = "idle"
+        self.anim_timer = 0.0
+        self.anim_frame = 0
+
+        self._frames = {}
+
+        self.choose_new_direction()
+
+    @property
+    def health(self):
+        return self.health_component.current
+
+    @health.setter
+    def health(self, value):
+        self.health_component.current = max(0, min(
+            self.health_component.max_health, value
+        ))
+
+    @property
+    def max_health(self):
+        return self.health_component.max_health
+
+    @property
+    def alive(self):
+        return self.health_component.alive
+
+    @alive.setter
+    def alive(self, value):
+        if not value:
+            self.health_component.current = 0
+
+    def choose_new_direction(self):
+        angle = random.uniform(0, math.tau)
+        self.direction_x = math.cos(angle)
+        self.direction_y = math.sin(angle)
+
+        self.wander_timer = random.uniform(1.0, 3.5)
+
+    def get_distance(self, x, y):
+        return math.hypot(self.x - x, self.y - y)
+
+    def get_rect(self):
+        return pygame.Rect(
+            int(self.x - MOB_SIZE / 2),
+            int(self.y - MOB_SIZE / 2),
+            MOB_SIZE,
+            MOB_SIZE
+        )
+
+    def update_facing(self, dx):
+        if dx > 0.01:
+            self.facing = 1
+        elif dx < -0.01:
+            self.facing = -1
+
+    def move(self, dx, dy, dt, manager):
+        if dx == 0 and dy == 0:
+            return False
+
+        length = math.hypot(dx, dy)
+        if length == 0:
+            return False
+
+        dx /= length
+        dy /= length
+
+        distance = self.speed * dt
+
+        if manager.can_move(self.x + dx * distance, self.y):
+            self.x += dx * distance
+            moved_x = True
+        else:
+            moved_x = False
+
+        if manager.can_move(self.x, self.y + dy * distance):
+            self.y += dy * distance
+            moved_y = True
+        else:
+            moved_y = False
+
+        if moved_x or moved_y:
+            self.update_facing(dx)
+            return True
+
+        alternatives = [
+            (dx, -dy),
+            (-dx, dy),
+            (-dy, dx),
+            (dy, -dx),
+            (1, 0), (-1, 0), (0, 1), (0, -1)
         ]
 
-    def list_pngs(folder_name):
-        folder = BASE_DIR / folder_name
-        if not folder.exists():
-            raise FileNotFoundError(f"Нет папки с анимацией: {folder}")
-        files = sorted(folder.glob("*.png"), key=natural_key)
-        if not files:
-            raise FileNotFoundError(f"В папке нет png: {folder}")
-        return files
+        for alt_x, alt_y in alternatives:
+            alt_length = math.hypot(alt_x, alt_y)
+            if alt_length == 0:
+                continue
 
-    reference_files = list_pngs(player_folders[("idle", "down")])
-    reference_img = pygame.image.load(str(reference_files[0])).convert_alpha()
-    SCALE = TARGET_PLAYER_HEIGHT / reference_img.get_height()
+            alt_x /= alt_length
+            alt_y /= alt_length
 
-    max_w = 0
-    max_h = 0
-    for folder_name in player_folders.values():
-        for f in list_pngs(folder_name):
-            img = pygame.image.load(str(f)).convert_alpha()
-            w = max(1, int(img.get_width() * SCALE))
-            h = max(1, int(img.get_height() * SCALE))
-            if w > max_w:
-                max_w = w
-            if h > max_h:
-                max_h = h
+            new_x = self.x + alt_x * distance
+            new_y = self.y + alt_y * distance
 
-    CANVAS_W = max_w
-    CANVAS_H = max_h
+            if manager.can_move(new_x, new_y):
+                self.x = new_x
+                self.y = new_y
+                self.update_facing(alt_x)
+                return True
 
-    print(f"[anim] эталон: {reference_files[0].name} "
-          f"{reference_img.get_width()}x{reference_img.get_height()}, "
-          f"scale={SCALE:.3f}, canvas={CANVAS_W}x{CANVAS_H}")
+        return False
 
-    def load_frames(folder_name):
-        files = list_pngs(folder_name)
-        frames = []
-        for f in files:
-            img = pygame.image.load(str(f)).convert_alpha()
-            new_size = (
-                max(1, int(img.get_width() * SCALE)),
-                max(1, int(img.get_height() * SCALE)),
+    def update_animation(self, dt, moving):
+        if self.mob_type == "hostile":
+            self.state = "idle"
+            self.anim_frame = 0
+            return
+
+        self.state = "walk" if moving else "idle"
+
+        frames = self.get_frames()
+        if not frames:
+            return
+
+        self.anim_timer += dt
+        step = 1.0 / MOB_ANIM_SPEED
+        while self.anim_timer >= step:
+            self.anim_timer -= step
+            self.anim_frame = (self.anim_frame + 1) % len(frames)
+
+    def get_frames(self):
+        return self._frames.get(self.state, [])
+
+    def update(self, dt, manager, player_x, player_y):
+        if not self.alive:
+            return
+
+        self.ambient_timer -= dt
+
+        if self.ambient_timer <= 0:
+            sound_name = (
+                "hostile_idle" if self.mob_type == "hostile"
+                else "peaceful_idle"
             )
-            img = pygame.transform.scale(img, new_size)
+            manager.play_sound(sound_name)
+            self.ambient_timer = random.uniform(7.0, 13.0)
 
-            canvas = pygame.Surface((CANVAS_W, CANVAS_H), pygame.SRCALPHA)
-            ox = (CANVAS_W - img.get_width()) // 2
-            oy = CANVAS_H - img.get_height()
-            canvas.blit(img, (ox, oy))
-            frames.append(canvas)
-        return frames
+        distance = self.get_distance(player_x, player_y)
 
-    player_frames = {}
-    for key, folder_name in player_folders.items():
-        player_frames[key] = load_frames(folder_name)
+        moved = False
 
-    PLAYER_FRAME_HEIGHT = CANVAS_H
-    PLAYER_FRAME_WIDTH = CANVAS_W
+        if self.mob_type == "hostile":
 
-    # игрок
-    player_x = 20 * TILE_SIZE
-    player_y = 20 * TILE_SIZE
-
-    player_state = "idle"
-    player_direction = "down"
-    player_frame_index = 0
-    player_timer = 0.0
-    player_flip = False
-
-    # удар Славы
-    DAMAGE_DIR = BASE_DIR / "Slava damage and sound"
-    DAMAGE_SOUND_PATH = DAMAGE_DIR / "Slava_dam_sound.mp3"
-    DAMAGE_IMAGE_PATH = DAMAGE_DIR / "Slava_damage.png"
-
-    damage_sound = None
-    if DAMAGE_SOUND_PATH.exists():
-        try:
-            damage_sound = pygame.mixer.Sound(str(DAMAGE_SOUND_PATH))
-        except pygame.error as e:
-            print(f"[damage] Не удалось загрузить звук: {e}")
-    else:
-        print(f"[damage] Нет файла звука: {DAMAGE_SOUND_PATH}")
-
-    damage_image = None
-    if DAMAGE_IMAGE_PATH.exists():
-        try:
-            damage_image = pygame.image.load(str(DAMAGE_IMAGE_PATH)).convert_alpha()
-            target_h = PLAYER_FRAME_HEIGHT
-            target_w = max(1, int(
-                damage_image.get_width() * (target_h / damage_image.get_height())
-            ))
-            damage_image = pygame.transform.scale(damage_image, (target_w, target_h))
-        except pygame.error as e:
-            print(f"[damage] Не удалось загрузить спрайт: {e}")
-    else:
-        print(f"[damage] Нет файла спрайта: {DAMAGE_IMAGE_PATH}")
-
-    attack_active = False
-    attack_timer = 0.0
-    ATTACK_DURATION = 2.0
-    ATTACK_COOLDOWN = 2.0
-    attack_cooldown_timer = 0.0
-    attack_angle = 0.0
-    ATTACK_FADE_TIME = 0.4
-
-    # камера
-    camera_x = 0
-    camera_y = 0
-
-    # Отрисовка карты
-    def draw_world():
-        start_x = max(0, int(camera_x // TILE_SIZE))
-        start_y = max(0, int(camera_y // TILE_SIZE))
-
-        end_x = min(MAP_WIDTH, int((camera_x + WIDTH) // TILE_SIZE) + 2)
-        end_y = min(MAP_HEIGHT, int((camera_y + HEIGHT) // TILE_SIZE) + 2)
-
-        for y in range(start_y, end_y):
-            for x in range(start_x, end_x):
-                tile = world[y][x]
-                screen_x = int(x * TILE_SIZE - camera_x)
-                screen_y = int(y * TILE_SIZE - camera_y)
-                screen.blit(textures[tile], (screen_x, screen_y))
-
-    # Отрисовка персонажа
-    def draw_player():
-        if attack_active:
-            return
-
-        frames = player_frames[(player_state, player_direction)]
-        img = frames[player_frame_index % len(frames)]
-
-        if player_flip:
-            img = pygame.transform.flip(img, True, False)
-
-        screen_x = int(player_x - camera_x - PLAYER_FRAME_WIDTH // 2)
-        screen_y = int(player_y - camera_y - PLAYER_FRAME_HEIGHT)
-
-        screen.blit(img, (screen_x, screen_y))
-
-    # Отрисовка удара
-    def draw_attack():
-        if not attack_active or damage_image is None:
-            return
-
-        screen_x = int(player_x - camera_x)
-        screen_y = int(player_y - camera_y)
-
-        image = damage_image
-
-        if math.cos(math.radians(attack_angle)) < 0:
-            image = pygame.transform.flip(image, True, False)
-
-        if attack_timer < ATTACK_FADE_TIME:
-            alpha = int(255 * (attack_timer / ATTACK_FADE_TIME))
-            alpha = max(0, min(255, alpha))
-            image = image.copy()
-            image.set_alpha(alpha)
-
-        rect = image.get_rect(midbottom=(screen_x, screen_y))
-        screen.blit(image, rect)
-
-    # Ещё один цикл игровой
-    running = True
-
-    while running:
-        dt = clock.tick(FPS) / 1000
-
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT:
-                running = False
-
-            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
-                if attack_cooldown_timer <= 0:
-                    attack_active = True
-                    attack_timer = ATTACK_DURATION
-                    attack_cooldown_timer = ATTACK_COOLDOWN
-
-                    mouse_x, mouse_y = event.pos
-                    world_mouse_x = mouse_x + camera_x
-                    world_mouse_y = mouse_y + camera_y
-                    dx_attack = world_mouse_x - player_x
-                    dy_attack = world_mouse_y - player_y
-                    attack_angle = math.degrees(math.atan2(dy_attack, dx_attack))
-
-                    if damage_sound:
-                        damage_sound.play()
-
-                    if combat_manager is not None:
-                        combat_manager.player_attack(
-                            event.pos,
-                            camera_x,
-                            camera_y,
-                            player_x,
-                            player_y
-                        )
-
-        # движение
-        keys = pygame.key.get_pressed()
-
-        dx = 0
-        dy = 0
-
-        if keys[pygame.K_w]:
-            dy -= 1
-        if keys[pygame.K_s]:
-            dy += 1
-        if keys[pygame.K_a]:
-            dx -= 1
-        if keys[pygame.K_d]:
-            dx += 1
-
-        if dx != 0 and dy != 0:
-            dx /= math.sqrt(2)
-            dy /= math.sqrt(2)
-
-        player_x += dx * PLAYER_SPEED * dt
-        player_y += dy * PLAYER_SPEED * dt
-
-        player_x = max(0, min(player_x, MAP_WIDTH * TILE_SIZE))
-        player_y = max(0, min(player_y, MAP_HEIGHT * TILE_SIZE))
-
-        # выбор анимации
-        if dx == 0 and dy == 0:
-            new_state = "idle"
-            new_direction = player_direction
-        else:
-            new_state = "walk"
-
-            if abs(dy) >= abs(dx):
-                new_direction = "down" if dy > 0 else "up"
+            if distance <= HOSTILE_DETECT_RADIUS:
+                dx = player_x - self.x
+                dy = player_y - self.y
+                moved = self.move(dx, dy, dt, manager)
             else:
-                new_direction = "right" if dx > 0 else "left"
+                self.wander_timer -= dt
+                if self.wander_timer <= 0:
+                    self.choose_new_direction()
+                moved = self.move(
+                    self.direction_x,
+                    self.direction_y,
+                    dt,
+                    manager
+                )
+        else:
+            self.wander_timer -= dt
+            if self.wander_timer <= 0:
+                self.choose_new_direction()
+            moved = self.move(
+                self.direction_x,
+                self.direction_y,
+                dt,
+                manager
+            )
 
-        if new_state != player_state or new_direction != player_direction:
-            player_state = new_state
-            player_direction = new_direction
-            player_frame_index = 0
-            player_timer = 0.0
-
-        frames = player_frames[(player_state, player_direction)]
-
-        player_timer += dt
-        while player_timer >= ANIM_SPEED:
-            player_timer -= ANIM_SPEED
-            player_frame_index = (player_frame_index + 1) % len(frames)
-
-        player_flip = (player_direction == "right")
-
-        # таймеры удара
-        if attack_cooldown_timer > 0:
-            attack_cooldown_timer -= dt
-
-        if attack_active:
-            attack_timer -= dt
-            if attack_timer <= 0:
-                attack_active = False
-
-        center_y = player_y - PLAYER_FRAME_HEIGHT / 2
-
-        camera_x = player_x - WIDTH / 2
-        camera_y = center_y - HEIGHT / 2
-
-        camera_x = max(0, min(camera_x, MAP_WIDTH * TILE_SIZE - WIDTH))
-        camera_y = max(0, min(camera_y, MAP_HEIGHT * TILE_SIZE - HEIGHT))
-
-        # обновление мобов и боя
-        mob_manager.update(dt, player_x, player_y)
-        combat_manager.update(dt, player_x, player_y)
-
-        # отрисовка
-        screen.fill((30, 80, 120))
-
-        draw_world()
-        mob_manager.draw(screen, camera_x, camera_y)
-        combat_manager.draw(screen, camera_x, camera_y)
-
-        draw_player()
-        draw_attack()
-        mob_manager.draw_player_health(screen)
-
-        pygame.display.flip()
-
-    pygame.quit()
+        self.update_animation(dt, moved)
 
 
-if __name__ == "__main__":
-    run_game()
+class MobManager:
+
+    def __init__(self, world, player_health=PLAYER_MAX_HEALTH):
+        self.world = world
+        self.map_height = len(world)
+        self.map_width = len(world[0]) if world else 0
+
+        self.mobs = []
+        self.spawn_timer = SPAWN_INTERVAL
+
+        self.player_health_component = Health(PLAYER_MAX_HEALTH)
+        self.player_health_component.current = max(
+            0, min(PLAYER_MAX_HEALTH, player_health)
+        )
+
+        self.sounds = load_sounds()
+        self.textures = load_textures()
+
+    @property
+    def player_health(self):
+        return self.player_health_component.current
+
+    @player_health.setter
+    def player_health(self, value):
+        self.player_health_component.current = max(0, min(
+            self.player_health_component.max_health, value
+        ))
+
+    @property
+    def player_max_health(self):
+        return self.player_health_component.max_health
+
+    def play_sound(self, sound_name):
+        sound = self.sounds.get(sound_name)
+        if sound is not None:
+            sound.play()
+
+    def damage_player(self, damage):
+        if self.player_health <= 0:
+            return
+
+        actual_damage = self.player_health_component.take_damage(damage)
+        self.play_sound("player_hit")
+        print(
+            f"Игрок получил {actual_damage} урона. "
+            f"HP: {self.player_health}"
+        )
+
+    def heal_player(self, amount):
+        self.player_health_component.heal(amount)
+
+    def is_walkable(self, world_x, world_y):
+        tile_x = int(world_x // TILE_SIZE)
+        tile_y = int(world_y // TILE_SIZE)
+
+        if not (0 <= tile_x < self.map_width):
+            return False
+        if not (0 <= tile_y < self.map_height):
+            return False
+
+        return self.world[tile_y][tile_x] != "water"
+
+    def can_move(self, x, y):
+        half = MOB_SIZE / 2 - 2
+
+        points = [
+            (x - half, y - half),
+            (x + half, y - half),
+            (x - half, y + half),
+            (x + half, y + half),
+            (x, y)
+        ]
+
+        return all(self.is_walkable(px, py) for px, py in points)
+
+    def find_spawn_position(self, player_x, player_y):
+        for _ in range(50):
+            angle = random.uniform(0, math.tau)
+            distance = random.uniform(
+                MIN_SPAWN_DISTANCE,
+                SPAWN_RADIUS
+            )
+
+            x = player_x + math.cos(angle) * distance
+            y = player_y + math.sin(angle) * distance
+
+            if self.can_move(x, y):
+                return x, y
+
+        return None
+
+    def spawn_mob(self, player_x, player_y, mob_type=None):
+        if len(self.mobs) >= MAX_MOBS:
+            return False
+
+        position = self.find_spawn_position(player_x, player_y)
+        if position is None:
+            return False
+
+        if mob_type is None:
+            mob_type = random.choices(
+                ["peaceful", "hostile"],
+                weights=[75, 25],
+                k=1
+            )[0]
+
+        mob = Mob(position[0], position[1], mob_type)
+        mob._frames = self.textures.get(mob_type, {})
+        self.mobs.append(mob)
+        return True
+
+    def remove_far_mobs(self, player_x, player_y):
+        self.mobs = [
+            mob for mob in self.mobs
+            if mob.get_distance(player_x, player_y) <= DESPAWN_RADIUS
+        ]
+
+    def update(self, dt, player_x, player_y):
+        self.remove_far_mobs(player_x, player_y)
+
+        self.spawn_timer -= dt
+
+        if self.spawn_timer <= 0:
+            if len(self.mobs) < MAX_MOBS:
+                self.spawn_mob(player_x, player_y)
+
+            self.spawn_timer = SPAWN_INTERVAL
+
+        for mob in self.mobs:
+            mob.update(dt, self, player_x, player_y)
+
+        self.mobs = [mob for mob in self.mobs if mob.alive]
+
+    def draw(self, screen, camera_x, camera_y):
+        for mob in self.mobs:
+            if not mob.alive:
+                continue
+
+            screen_x = int(mob.x - camera_x)
+            screen_y = int(mob.y - camera_y)
+
+            frames = mob.get_frames()
+
+            if frames:
+                image = frames[mob.anim_frame % len(frames)]
+
+                flip = False
+                if mob.mob_type == "peaceful":
+                    flip = (mob.facing < 0)
+                else:
+                    flip = (mob.facing > 0)
+
+                if flip:
+                    image = pygame.transform.flip(image, True, False)
+
+                texture_rect = image.get_rect(
+                    center=(screen_x, screen_y)
+                )
+                screen.blit(image, texture_rect)
+            else:
+                color = (
+                    (190, 55, 55) if mob.mob_type == "hostile"
+                    else (235, 225, 175)
+                )
+                pygame.draw.circle(
+                    screen, color, (screen_x, screen_y), MOB_SIZE // 2
+                )
+
+            if mob.health < mob.max_health:
+                bar_width = 34
+                bar_height = 5
+                bar_x = screen_x - bar_width // 2
+                bar_y = screen_y - MOB_SIZE // 2 - 10
+
+                pygame.draw.rect(
+                    screen, (70, 30, 30),
+                    (bar_x, bar_y, bar_width, bar_height)
+                )
+
+                health_width = int(
+                    bar_width * mob.health / mob.max_health
+                )
+
+                pygame.draw.rect(
+                    screen, (50, 210, 70),
+                    (bar_x, bar_y, health_width, bar_height)
+                )
+
+    def draw_player_health(self, screen, x=20, y=20):
+        font = pygame.font.SysFont("Arial", 24)
+        text = font.render(
+            f"HP: {self.player_health}/{self.player_max_health}",
+            True,
+            (255, 255, 255)
+        )
+        screen.blit(text, (x, y))
