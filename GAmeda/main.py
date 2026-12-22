@@ -87,7 +87,7 @@ def run_game():
     FPS = 60
     MAP_WIDTH = 500
     MAP_HEIGHT = 500
-    TILE_SIZE = 64
+    TILE_SIZE = 32
 
     screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
     WIDTH, HEIGHT = screen.get_size()
