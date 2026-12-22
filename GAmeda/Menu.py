@@ -12,7 +12,7 @@ pygame.init()
 # Создаём окно
 screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)  # Полноэкранный режим
 WIDTH, HEIGHT = screen.get_size()
-pygame.display.set_caption("ALCONAUTIA")  # Заголовок окна
+pygame.display.set_caption("The Forgotten Bloom")  # Заголовок окна
 
 # Загружаем фон
 background = pygame.image.load("images/background.png")
@@ -161,27 +161,17 @@ while running:
 
                         if btn == btn_play:
                             pygame.mixer.music.stop()
-                            pygame.quit()
 
                             main_path = Path(__file__).parent / "main.py"
 
-                            try:
-                                result = subprocess.run(
-                                    [sys.executable, str(main_path)],
-                                    cwd=str(Path(__file__).parent),
-                                    capture_output=True,
-                                    text=True
-                                )
+                            result = subprocess.run(
+                                [sys.executable, str(main_path)],
+                                cwd=str(Path(__file__).parent)
+                            )
 
-                                if result.returncode != 0:
-                                    print("=== main.py упал ===")
-                                    print("STDOUT:")
-                                    print(result.stdout)
-                                    print("STDERR:")
-                                    print(result.stderr)
-                            except Exception as e:
-                                print("Не удалось запустить main.py:", e)
+                            print("main.py завершился с кодом:", result.returncode)
 
+                            pygame.quit()
                             sys.exit()
 
                         if btn == btn_settings:
@@ -203,7 +193,7 @@ while running:
         sp.draw()
 
     # Рисуем название игры
-    title = title_font.render("ALCONAUTIA", True, (255, 255, 255))
+    title = title_font.render("The Forgotten Bloom", True, (255, 255, 255))
     screen.blit(title, (left_x, start_y - 300))
 
     # Рисуем кнопки
