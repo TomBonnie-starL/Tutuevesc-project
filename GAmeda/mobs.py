@@ -65,14 +65,14 @@ MOB_ANIM_FOLDERS = {
     },
 }
 
-# Мобы почти в рост игрока
+# Максимальная высота/ширина спрайта моба (почти в рост игрока)
 MOB_SPRITE_SIZE = 160
 MOB_ANIM_SPEED = 8.0
 
 # Параметры «левитации» Эдуарда
-EDUARD_FLOAT_AMPLITUDE = 14.0     # на сколько пикселей качается вверх-вниз
-EDUARD_FLOAT_SPEED = 3.2          # скорость покачивания
-EDUARD_SWAY_AMPLITUDE = 6.0       # горизонтальное покачивание
+EDUARD_FLOAT_AMPLITUDE = 14.0
+EDUARD_FLOAT_SPEED = 3.2
+EDUARD_SWAY_AMPLITUDE = 6.0
 EDUARD_SWAY_SPEED = 1.7
 
 
@@ -117,7 +117,14 @@ def list_pngs(folder_name):
 
 def load_scaled_image(path):
     image = pygame.image.load(str(path)).convert_alpha()
-    return pygame.transform.scale(image, (MOB_SPRITE_SIZE, MOB_SPRITE_SIZE))
+    w, h = image.get_size()
+
+    # Сохраняем пропорции: вписываем в квадрат MOB_SPRITE_SIZE x MOB_SPRITE_SIZE
+    scale = min(MOB_SPRITE_SIZE / w, MOB_SPRITE_SIZE / h)
+    new_w = max(1, int(w * scale))
+    new_h = max(1, int(h * scale))
+
+    return pygame.transform.scale(image, (new_w, new_h))
 
 
 def load_textures():
@@ -175,7 +182,6 @@ class Mob:
 
         self._frames = {}
 
-        # Фаза покачивания Эдуарда
         self.float_phase = random.uniform(0, math.tau)
 
         self.choose_new_direction()
@@ -287,7 +293,6 @@ class Mob:
         if self.mob_type == "hostile":
             self.state = "idle"
             self.anim_frame = 0
-            # Фаза покачивания для Эдуарда
             self.float_phase += dt * EDUARD_FLOAT_SPEED
             return
 
@@ -495,7 +500,6 @@ class MobManager:
             screen_x = int(mob.x - camera_x)
             screen_y = int(mob.y - camera_y)
 
-            # Эдуард «летает»: покачиваем его вверх-вниз и немного в стороны
             if mob.mob_type == "hostile":
                 screen_y += int(math.sin(mob.float_phase) * EDUARD_FLOAT_AMPLITUDE)
                 screen_x += int(
@@ -516,10 +520,10 @@ class MobManager:
                 if flip:
                     image = pygame.transform.flip(image, True, False)
 
-                texture_rect = image.get_rect(
-                    center=(screen_x, screen_y)
-                )
+                texture_rect = image.get_rect(center=(screen_x, screen_y))
                 screen.blit(image, texture_rect)
+
+                sprite_half_h = image.get_height() // 2
             else:
                 color = (
                     (190, 55, 55) if mob.mob_type == "hostile"
@@ -528,12 +532,13 @@ class MobManager:
                 pygame.draw.circle(
                     screen, color, (screen_x, screen_y), MOB_SIZE // 2
                 )
+                sprite_half_h = MOB_SIZE // 2
 
             if mob.health < mob.max_health:
                 bar_width = 34
                 bar_height = 5
                 bar_x = screen_x - bar_width // 2
-                bar_y = screen_y - MOB_SPRITE_SIZE // 2 - 10
+                bar_y = screen_y - sprite_half_h - 10
 
                 pygame.draw.rect(
                     screen, (70, 30, 30),
