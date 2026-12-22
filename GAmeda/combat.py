@@ -13,11 +13,11 @@ from mobs import (
 )
 
 # ---------------- НАСТРОЙКИ БОЯ ----------------
-HOSTILE_SHOT_COOLDOWN = 1.8   # Пауза между выстрелами, секунды
-PROJECTILE_SPEED = 260        # Скорость снаряда, пикселей в секунду
-PROJECTILE_RADIUS = 7         # Размер снаряда
-PROJECTILE_LIFETIME = 3.0     # Максимальное время жизни снаряда
-PLAYER_HIT_RADIUS = 18        # Радиус проверки попадания в игрока
+HOSTILE_SHOT_COOLDOWN = 1.8
+PROJECTILE_SPEED = 260
+PROJECTILE_RADIUS = 7
+PROJECTILE_LIFETIME = 3.0
+PLAYER_HIT_RADIUS = 18
 
 SOUND_PATHS = {
     "player_attack": "Slava damage and sound/Slava_dam_sound.mp3",
@@ -88,7 +88,6 @@ class CombatManager:
             sound.play()
 
     def player_attack(self, screen_pos, camera_x, camera_y, player_x, player_y):
-        # Атака по мобу под курсором в пределах 1.5 блоков.
         wx = screen_pos[0] + camera_x
         wy = screen_pos[1] + camera_y
         target = None
@@ -113,7 +112,6 @@ class CombatManager:
         self.projectiles.append(Projectile(mob.x, mob.y, dx, dy, HOSTILE_DAMAGE))
 
     def update(self, dt, player_x, player_y):
-        # Враждебные мобы стреляют по текущей позиции игрока; снаряд дальше летит прямо.
         alive_ids = set()
         for mob in self.mob_manager.mobs:
             if mob.mob_type != "hostile" or not mob.alive:
