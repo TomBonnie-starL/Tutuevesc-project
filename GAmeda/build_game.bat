@@ -13,11 +13,9 @@ if exist __pycache__ rmdir /s /q __pycache__
 
 py -3 -m PyInstaller --noconfirm --onefile --console ^
   --name Alconautia ^
-  --icon "Icon\iconomic.ico" ^
   --distpath "." ^
   --workpath "build" ^
   --specpath "." ^
-  --add-data "Icon;Icon" ^
   --add-data "Chicken_Idle;Chicken_Idle" ^
   --add-data "Chicken_Walk;Chicken_Walk" ^
   --add-data "Eduard;Eduard" ^
