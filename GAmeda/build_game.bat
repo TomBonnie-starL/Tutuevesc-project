@@ -19,5 +19,5 @@ py -3 -m PyInstaller --noconfirm --onefile --windowed --name Alconautia ^
   Menu.py
 
 echo.
-echo Done. File: dist\Alconautia.exe
+echo Done. File: Alconautia.exe
 pause
