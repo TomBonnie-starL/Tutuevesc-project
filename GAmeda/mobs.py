@@ -1,6 +1,8 @@
 import math
 import random
 import re
+import os
+import sys
 from pathlib import Path
 
 import pygame
@@ -33,24 +35,32 @@ HOSTILE_DAMAGE = 8
 
 MOB_SIZE = 24                     # Размер коллизионной области моба
 
+
+# ============================================================
+# ЗВУКИ МОБОВ — ВСТАВЬТЕ ПУТИ К СВОИМ ФАЙЛАМ ЗДЕСЬ
+# Оставьте None, если звук пока не готов.
+# ============================================================
+
 SOUND_PATHS = {
-    # Звук враждебного моба при получении урона:
-    "hostile_hit": None,  # Например: "sounds/mobs/hostile_hit.wav"
-
-    # Звук мирного моба при получении урона:
-    "peaceful_hit": None,  # Например: "sounds/mobs/peaceful_hit.wav"
-
-    # Базовый/обычный звук враждебного моба:
-    "hostile_idle": None,  # Например: "sounds/mobs/hostile_idle.wav"
-
-    # Базовый/обычный звук мирного моба:
-    "peaceful_idle": None,  # Например: "sounds/mobs/peaceful_idle.wav"
+    "hostile_hit": None,
+    "peaceful_hit": None,
+    "hostile_idle": None,
+    "peaceful_idle": None,
 }
 
 
 # ============================================================
 # ТЕКСТУРЫ МОБОВ
 # ============================================================
+
+def resource_path(relative_path):
+    """Возвращает абсолютный путь к ресурсу, работает и в .exe, и при запуске .py"""
+    try:
+        base_path = sys._MEIPASS
+    except AttributeError:
+        base_path = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base_path, relative_path)
+
 
 TEXTURE_DIR = Path(resource_path("."))
 
@@ -65,10 +75,7 @@ MOB_ANIM_FOLDERS = {
     },
 }
 
-# Размер, до которого масштабируется спрайт моба.
 MOB_SPRITE_SIZE = MOB_SIZE * 2
-
-# Скорость анимации ходьбы (кадров в секунду).
 MOB_ANIM_SPEED = 8.0
 
 
@@ -76,11 +83,10 @@ MOB_ANIM_SPEED = 8.0
 # ЗАГРУЗКА ЗВУКОВ
 # ============================================================
 
-
 def load_sounds():
     """Загружает звуки. Отсутствующие или неуказанные файлы пропускаются."""
     sounds = {}
-    base_dir = Path(__file__).parent
+    base_dir = Path(resource_path("."))
 
     for sound_name, sound_path in SOUND_PATHS.items():
         if sound_path is None:
@@ -105,7 +111,6 @@ def load_sounds():
 # ============================================================
 # ЗАГРУЗКА ТЕКСТУР И АНИМАЦИЙ
 # ============================================================
-
 
 def natural_key(path):
     return [
@@ -159,13 +164,12 @@ def load_textures():
 # КЛАСС ОДНОГО МОБА
 # ============================================================
 
-
 class Mob:
 
     def __init__(self, x, y, mob_type):
         self.x = float(x)
         self.y = float(y)
-        self.mob_type = mob_type  # "hostile" или "peaceful"
+        self.mob_type = mob_type
 
         self.speed = 105 if mob_type == "hostile" else 65
 
@@ -175,28 +179,23 @@ class Mob:
         )
         self.health_component = Health(max_health)
 
-        # Таймер атаки и случайного перемещения
         self.wander_timer = 0.0
         self.ambient_timer = random.uniform(3.0, 8.0)
 
-        # Точка, к которой моб пытается подойти
         self.target_x = self.x
         self.target_y = self.y
 
-        # Направление движения
         self.direction_x = 0.0
         self.direction_y = 0.0
 
-        # Направление взгляда: 1 — вправо, -1 — влево.
-        # В спрайте курица смотрит направо, Эдуард — налево.
         self.facing = 1
 
-        # Анимация
         self.state = "idle"
         self.anim_timer = 0.0
         self.anim_frame = 0
 
-        # Небольшое случайное смещение, чтобы мобы не двигались одинаково
+        self._frames = {}
+
         self.choose_new_direction()
 
     @property
@@ -223,7 +222,6 @@ class Mob:
             self.health_component.current = 0
 
     def choose_new_direction(self):
-        """Выбирает случайное направление для свободного перемещения."""
         angle = random.uniform(0, math.tau)
         self.direction_x = math.cos(angle)
         self.direction_y = math.sin(angle)
@@ -234,7 +232,6 @@ class Mob:
         return math.hypot(self.x - x, self.y - y)
 
     def get_rect(self):
-        """Небольшой прямоугольник для проверки столкновений с водой."""
         return pygame.Rect(
             int(self.x - MOB_SIZE / 2),
             int(self.y - MOB_SIZE / 2),
@@ -243,14 +240,12 @@ class Mob:
         )
 
     def update_facing(self, dx):
-        """Обновляет направление взгляда по горизонтальной составляющей."""
         if dx > 0.01:
             self.facing = 1
         elif dx < -0.01:
             self.facing = -1
 
     def move(self, dx, dy, dt, manager):
-        """Пробует переместиться. Если путь перекрыт, ищет свободное направление."""
         if dx == 0 and dy == 0:
             return False
 
@@ -263,7 +258,6 @@ class Mob:
 
         distance = self.speed * dt
 
-        # Сначала пробуем нужное направление.
         if manager.can_move(self.x + dx * distance, self.y):
             self.x += dx * distance
             moved_x = True
@@ -280,7 +274,6 @@ class Mob:
             self.update_facing(dx)
             return True
 
-        # Если упёрлись в препятствие, пробуем направления вокруг.
         alternatives = [
             (dx, -dy),
             (-dx, dy),
@@ -309,14 +302,11 @@ class Mob:
         return False
 
     def update_animation(self, dt, moving):
-        """Обновляет состояние и кадр анимации."""
-        # Эдуард всегда «летит»: используем одно состояние.
         if self.mob_type == "hostile":
             self.state = "idle"
             self.anim_frame = 0
             return
 
-        # Курица: idle, когда стоит; walk, когда движется.
         self.state = "walk" if moving else "idle"
 
         frames = self.get_frames()
@@ -333,13 +323,11 @@ class Mob:
         return self._frames.get(self.state, [])
 
     def update(self, dt, manager, player_x, player_y):
-        """Обновляет поведение моба."""
         if not self.alive:
             return
 
         self.ambient_timer -= dt
 
-        # Периодический обычный звук моба.
         if self.ambient_timer <= 0:
             sound_name = (
                 "hostile_idle" if self.mob_type == "hostile"
@@ -352,38 +340,26 @@ class Mob:
 
         moved = False
 
-        # ---------------- ВРАЖДЕБНЫЙ МОБ ----------------
         if self.mob_type == "hostile":
 
             if distance <= HOSTILE_DETECT_RADIUS:
-                # Игрок замечен: моб идёт прямо к нему.
                 dx = player_x - self.x
                 dy = player_y - self.y
-
-                # Моб сближается с игроком; стрельбой занимается combat.py.
                 moved = self.move(dx, dy, dt, manager)
-
             else:
-                # Игрок далеко: моб спокойно бродит.
                 self.wander_timer -= dt
-
                 if self.wander_timer <= 0:
                     self.choose_new_direction()
-
                 moved = self.move(
                     self.direction_x,
                     self.direction_y,
                     dt,
                     manager
                 )
-
-        # ---------------- МИРНЫЙ МОБ ----------------
         else:
             self.wander_timer -= dt
-
             if self.wander_timer <= 0:
                 self.choose_new_direction()
-
             moved = self.move(
                 self.direction_x,
                 self.direction_y,
@@ -398,14 +374,9 @@ class Mob:
 # МЕНЕДЖЕР МОБОВ
 # ============================================================
 
-
 class MobManager:
 
     def __init__(self, world, player_health=PLAYER_MAX_HEALTH):
-        """
-        world — двумерный список карты из main.py.
-        player_health — начальное здоровье игрока.
-        """
         self.world = world
         self.map_height = len(world)
         self.map_width = len(world[0]) if world else 0
@@ -435,10 +406,6 @@ class MobManager:
     def player_max_health(self):
         return self.player_health_component.max_health
 
-    # --------------------------------------------------------
-    # ЗВУКИ И ЗДОРОВЬЕ ИГРОКА
-    # --------------------------------------------------------
-
     def play_sound(self, sound_name):
         sound = self.sounds.get(sound_name)
         if sound is not None:
@@ -458,12 +425,7 @@ class MobManager:
     def heal_player(self, amount):
         self.player_health_component.heal(amount)
 
-    # --------------------------------------------------------
-    # ПРОВЕРКА КАРТЫ И СТОЛКНОВЕНИЙ
-    # --------------------------------------------------------
-
     def is_walkable(self, world_x, world_y):
-        """Вода и выход за карту считаются непроходимыми."""
         tile_x = int(world_x // TILE_SIZE)
         tile_y = int(world_y // TILE_SIZE)
 
@@ -475,7 +437,6 @@ class MobManager:
         return self.world[tile_y][tile_x] != "water"
 
     def can_move(self, x, y):
-        """Проверяет несколько точек вокруг моба, чтобы он не заходил в воду."""
         half = MOB_SIZE / 2 - 2
 
         points = [
@@ -488,12 +449,7 @@ class MobManager:
 
         return all(self.is_walkable(px, py) for px, py in points)
 
-    # --------------------------------------------------------
-    # ПОЯВЛЕНИЕ МОБОВ
-    # --------------------------------------------------------
-
     def find_spawn_position(self, player_x, player_y):
-        """Ищет случайную точку на суше в радиусе 15 блоков."""
         for _ in range(50):
             angle = random.uniform(0, math.tau)
             distance = random.uniform(
@@ -525,14 +481,9 @@ class MobManager:
             )[0]
 
         mob = Mob(position[0], position[1], mob_type)
-        # Привязываем кадры анимации из менеджера.
         mob._frames = self.textures.get(mob_type, {})
         self.mobs.append(mob)
         return True
-
-    # --------------------------------------------------------
-    # УДАЛЕНИЕ ДАЛЁКИХ МОБОВ
-    # --------------------------------------------------------
 
     def remove_far_mobs(self, player_x, player_y):
         self.mobs = [
@@ -540,17 +491,9 @@ class MobManager:
             if mob.get_distance(player_x, player_y) <= DESPAWN_RADIUS
         ]
 
-    # --------------------------------------------------------
-    # ОБНОВЛЕНИЕ ВСЕХ МОБОВ
-    # --------------------------------------------------------
-
     def update(self, dt, player_x, player_y):
-        """Вызывать один раз за кадр из основного игрового цикла."""
-
-        # Удаляем мобов, которые далеко ушли от игрока.
         self.remove_far_mobs(player_x, player_y)
 
-        # Таймер появления новых мобов.
         self.spawn_timer -= dt
 
         if self.spawn_timer <= 0:
@@ -559,16 +502,10 @@ class MobManager:
 
             self.spawn_timer = SPAWN_INTERVAL
 
-        # Обновляем поведение существующих мобов.
         for mob in self.mobs:
             mob.update(dt, self, player_x, player_y)
 
-        # Убираем погибших мобов.
         self.mobs = [mob for mob in self.mobs if mob.alive]
-
-    # --------------------------------------------------------
-    # ОТРИСОВКА МОБОВ И ПОЛОСОК ЗДОРОВЬЯ
-    # --------------------------------------------------------
 
     def draw(self, screen, camera_x, camera_y):
         for mob in self.mobs:
@@ -583,15 +520,10 @@ class MobManager:
             if frames:
                 image = frames[mob.anim_frame % len(frames)]
 
-                # Горизонтальное отражение:
-                # Курица смотрит направо в спрайте,
-                # Эдуард смотрит налево в спрайте.
                 flip = False
                 if mob.mob_type == "peaceful":
-                    # Курица: если идёт влево — отражаем.
                     flip = (mob.facing < 0)
                 else:
-                    # Эдуард: если идёт вправо — отражаем.
                     flip = (mob.facing > 0)
 
                 if flip:
@@ -610,7 +542,6 @@ class MobManager:
                     screen, color, (screen_x, screen_y), MOB_SIZE // 2
                 )
 
-            # Полоска здоровья показывается, если моб ранен.
             if mob.health < mob.max_health:
                 bar_width = 34
                 bar_height = 5
@@ -632,8 +563,7 @@ class MobManager:
                 )
 
     def draw_player_health(self, screen, x=20, y=20):
-        """Простое отображение здоровья игрока."""
-        font = pygame.font.SysFont("arial", 24)
+        font = pygame.font.Font(resource_path("arial.ttf"), 24)
         text = font.render(
             f"HP: {self.player_health}/{self.player_max_health}",
             True,
