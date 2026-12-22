@@ -1,5 +1,6 @@
 import math
 import random
+import re
 from pathlib import Path
 
 import pygame
@@ -32,12 +33,6 @@ HOSTILE_DAMAGE = 8
 
 MOB_SIZE = 24                     # Размер коллизионной области моба
 
-
-# ============================================================
-# ЗВУКИ МОБОВ — ВСТАВЬТЕ ПУТИ К СВОИМ ФАЙЛАМ ЗДЕСЬ
-# Оставьте None, если звук пока не готов.
-# ============================================================
-
 SOUND_PATHS = {
     # Звук враждебного моба при получении урона:
     "hostile_hit": None,  # Например: "sounds/mobs/hostile_hit.wav"
@@ -50,18 +45,31 @@ SOUND_PATHS = {
 
     # Базовый/обычный звук мирного моба:
     "peaceful_idle": None,  # Например: "sounds/mobs/peaceful_idle.wav"
-
-
-# ============================================================
-# ТЕКСТУРЫ МОБОВ — ВСТАВЬТЕ ПУТИ К КАРТИНКАМ ЗДЕСЬ
-# Поддерживаются PNG, JPG и другие форматы pygame.image.load.
-# Оставьте None, чтобы использовать цветной круг вместо текстуры.
-# ============================================================
-
-TEXTURE_PATHS = {
-    "hostile": None,   # Например: "textures/mobs/hostile.png"
-    "peaceful": None,  # Например: "textures/mobs/peaceful.png"
 }
+
+
+# ============================================================
+# ТЕКСТУРЫ МОБОВ
+# ============================================================
+
+TEXTURE_DIR = Path(__file__).parent
+
+MOB_ANIM_FOLDERS = {
+    "hostile": {
+        "idle": "Eduard",
+        "walk": "Eduard",
+    },
+    "peaceful": {
+        "idle": "Chicken_Idle",
+        "walk": "Chicken_Walk",
+    },
+}
+
+# Размер, до которого масштабируется спрайт моба.
+MOB_SPRITE_SIZE = MOB_SIZE * 2
+
+# Скорость анимации ходьбы (кадров в секунду).
+MOB_ANIM_SPEED = 8.0
 
 
 # ============================================================
@@ -94,29 +102,55 @@ def load_sounds():
     return sounds
 
 
+# ============================================================
+# ЗАГРУЗКА ТЕКСТУР И АНИМАЦИЙ
+# ============================================================
+
+
+def natural_key(path):
+    return [
+        int(part) if part.isdigit() else part.lower()
+        for part in re.split(r"(\d+)", path.stem)
+    ]
+
+
+def list_pngs(folder_name):
+    folder = TEXTURE_DIR / folder_name
+    if not folder.exists():
+        return []
+    files = sorted(folder.glob("*.png"), key=natural_key)
+    return files
+
+
+def load_scaled_image(path):
+    image = pygame.image.load(str(path)).convert_alpha()
+    return pygame.transform.scale(image, (MOB_SPRITE_SIZE, MOB_SPRITE_SIZE))
+
+
 def load_textures():
-    """Загружает текстуры мобов; для неуказанных файлов вернёт None."""
+    """
+    Загружает кадры анимаций для мобов.
+    Возвращает словарь:
+        textures[mob_type][state] = [кадр, кадр, ...]
+    """
     textures = {}
-    base_dir = Path(__file__).parent
 
-    for mob_type, texture_path in TEXTURE_PATHS.items():
-        if texture_path is None:
-            textures[mob_type] = None
-            continue
+    for mob_type, states in MOB_ANIM_FOLDERS.items():
+        textures[mob_type] = {}
+        for state, folder_name in states.items():
+            files = list_pngs(folder_name)
+            if not files:
+                print(f"[MOBS] Нет png в папке: {TEXTURE_DIR / folder_name}")
+                textures[mob_type][state] = []
+                continue
 
-        path = base_dir / texture_path
-        try:
-            if path.exists():
-                image = pygame.image.load(str(path)).convert_alpha()
-                textures[mob_type] = pygame.transform.scale(
-                    image, (MOB_SIZE * 2, MOB_SIZE * 2)
-                )
-            else:
-                print(f"[MOBS] Текстура не найдена: {path}")
-                textures[mob_type] = None
-        except (pygame.error, FileNotFoundError) as error:
-            print(f"[MOBS] Не удалось загрузить текстуру {path}: {error}")
-            textures[mob_type] = None
+            frames = []
+            for f in files:
+                try:
+                    frames.append(load_scaled_image(f))
+                except (pygame.error, FileNotFoundError) as error:
+                    print(f"[MOBS] Не удалось загрузить {f}: {error}")
+            textures[mob_type][state] = frames
 
     return textures
 
@@ -152,6 +186,15 @@ class Mob:
         # Направление движения
         self.direction_x = 0.0
         self.direction_y = 0.0
+
+        # Направление взгляда: 1 — вправо, -1 — влево.
+        # В спрайте курица смотрит направо, Эдуард — налево.
+        self.facing = 1
+
+        # Анимация
+        self.state = "idle"
+        self.anim_timer = 0.0
+        self.anim_frame = 0
 
         # Небольшое случайное смещение, чтобы мобы не двигались одинаково
         self.choose_new_direction()
@@ -199,6 +242,13 @@ class Mob:
             MOB_SIZE
         )
 
+    def update_facing(self, dx):
+        """Обновляет направление взгляда по горизонтальной составляющей."""
+        if dx > 0.01:
+            self.facing = 1
+        elif dx < -0.01:
+            self.facing = -1
+
     def move(self, dx, dy, dt, manager):
         """Пробует переместиться. Если путь перекрыт, ищет свободное направление."""
         if dx == 0 and dy == 0:
@@ -227,6 +277,7 @@ class Mob:
             moved_y = False
 
         if moved_x or moved_y:
+            self.update_facing(dx)
             return True
 
         # Если упёрлись в препятствие, пробуем направления вокруг.
@@ -252,9 +303,34 @@ class Mob:
             if manager.can_move(new_x, new_y):
                 self.x = new_x
                 self.y = new_y
+                self.update_facing(alt_x)
                 return True
 
         return False
+
+    def update_animation(self, dt, moving):
+        """Обновляет состояние и кадр анимации."""
+        # Эдуард всегда «летит»: используем одно состояние.
+        if self.mob_type == "hostile":
+            self.state = "idle"
+            self.anim_frame = 0
+            return
+
+        # Курица: idle, когда стоит; walk, когда движется.
+        self.state = "walk" if moving else "idle"
+
+        frames = self.get_frames()
+        if not frames:
+            return
+
+        self.anim_timer += dt
+        step = 1.0 / MOB_ANIM_SPEED
+        while self.anim_timer >= step:
+            self.anim_timer -= step
+            self.anim_frame = (self.anim_frame + 1) % len(frames)
+
+    def get_frames(self):
+        return self._frames.get(self.state, [])
 
     def update(self, dt, manager, player_x, player_y):
         """Обновляет поведение моба."""
@@ -274,6 +350,8 @@ class Mob:
 
         distance = self.get_distance(player_x, player_y)
 
+        moved = False
+
         # ---------------- ВРАЖДЕБНЫЙ МОБ ----------------
         if self.mob_type == "hostile":
 
@@ -283,7 +361,7 @@ class Mob:
                 dy = player_y - self.y
 
                 # Моб сближается с игроком; стрельбой занимается combat.py.
-                self.move(dx, dy, dt, manager)
+                moved = self.move(dx, dy, dt, manager)
 
             else:
                 # Игрок далеко: моб спокойно бродит.
@@ -292,7 +370,7 @@ class Mob:
                 if self.wander_timer <= 0:
                     self.choose_new_direction()
 
-                self.move(
+                moved = self.move(
                     self.direction_x,
                     self.direction_y,
                     dt,
@@ -306,12 +384,14 @@ class Mob:
             if self.wander_timer <= 0:
                 self.choose_new_direction()
 
-            self.move(
+            moved = self.move(
                 self.direction_x,
                 self.direction_y,
                 dt,
                 manager
             )
+
+        self.update_animation(dt, moved)
 
 
 # ============================================================
@@ -444,7 +524,10 @@ class MobManager:
                 k=1
             )[0]
 
-        self.mobs.append(Mob(position[0], position[1], mob_type))
+        mob = Mob(position[0], position[1], mob_type)
+        # Привязываем кадры анимации из менеджера.
+        mob._frames = self.textures.get(mob_type, {})
+        self.mobs.append(mob)
         return True
 
     # --------------------------------------------------------
@@ -495,14 +578,29 @@ class MobManager:
             screen_x = int(mob.x - camera_x)
             screen_y = int(mob.y - camera_y)
 
-            # Если текстура указана и загрузилась — рисуем её.
-            # Иначе используем цветной круг как временную заглушку.
-            texture = self.textures.get(mob.mob_type)
-            if texture is not None:
-                texture_rect = texture.get_rect(
+            frames = mob.get_frames()
+
+            if frames:
+                image = frames[mob.anim_frame % len(frames)]
+
+                # Горизонтальное отражение:
+                # Курица смотрит направо в спрайте,
+                # Эдуард смотрит налево в спрайте.
+                flip = False
+                if mob.mob_type == "peaceful":
+                    # Курица: если идёт влево — отражаем.
+                    flip = (mob.facing < 0)
+                else:
+                    # Эдуард: если идёт вправо — отражаем.
+                    flip = (mob.facing > 0)
+
+                if flip:
+                    image = pygame.transform.flip(image, True, False)
+
+                texture_rect = image.get_rect(
                     center=(screen_x, screen_y)
                 )
-                screen.blit(texture, texture_rect)
+                screen.blit(image, texture_rect)
             else:
                 color = (
                     (190, 55, 55) if mob.mob_type == "hostile"
