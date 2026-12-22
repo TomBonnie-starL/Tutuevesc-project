@@ -3,6 +3,7 @@ import random
 import sys
 import math
 import os
+import traceback
 from pathlib import Path
 
 from main import run_game
@@ -12,6 +13,7 @@ pygame.init()
 # -------------- ПУТИ К РЕСУРСАМ ---------------
 
 def resource_path(relative_path):
+    """Возвращает абсолютный путь к ресурсу, работает и в .exe, и при запуске .py"""
     try:
         base_path = sys._MEIPASS
     except AttributeError:
@@ -164,8 +166,13 @@ while running:
                             try:
                                 run_game()
                             except Exception:
-                                import traceback
-                                traceback.print_exc()
+                                error_text = traceback.format_exc()
+                                print(error_text)
+                                try:
+                                    with open(resource_path("error.log"), "w", encoding="utf-8") as f:
+                                        f.write(error_text)
+                                except Exception:
+                                    pass
 
                             sys.exit()
 
