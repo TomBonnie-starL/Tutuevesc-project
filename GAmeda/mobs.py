@@ -4,6 +4,8 @@ from pathlib import Path
 
 import pygame
 
+from health import Health
+
 
 # ============================================================
 # НАСТРОЙКИ МОБОВ
@@ -26,6 +28,7 @@ PLAYER_MAX_HEALTH = 100
 PLAYER_DAMAGE = 10
 
 HOSTILE_MAX_HEALTH = 60
+PEACEFUL_MAX_HEALTH = 30
 HOSTILE_DAMAGE = 8
 HOSTILE_ATTACK_COOLDOWN = 1.0
 
@@ -52,6 +55,18 @@ SOUND_PATHS = {
 
     # Звук получения урона игроком:
     "player_hit": None,  # Например: "sounds/player/player_hit.wav"
+}
+
+
+# ============================================================
+# ТЕКСТУРЫ МОБОВ — ВСТАВЬТЕ ПУТИ К КАРТИНКАМ ЗДЕСЬ
+# Поддерживаются PNG, JPG и другие форматы pygame.image.load.
+# Оставьте None, чтобы использовать цветной круг вместо текстуры.
+# ============================================================
+
+TEXTURE_PATHS = {
+    "hostile": None,   # Например: "textures/mobs/hostile.png"
+    "peaceful": None,  # Например: "textures/mobs/peaceful.png"
 }
 
 
@@ -85,6 +100,33 @@ def load_sounds():
     return sounds
 
 
+def load_textures():
+    """Загружает текстуры мобов; для неуказанных файлов вернёт None."""
+    textures = {}
+    base_dir = Path(__file__).parent
+
+    for mob_type, texture_path in TEXTURE_PATHS.items():
+        if texture_path is None:
+            textures[mob_type] = None
+            continue
+
+        path = base_dir / texture_path
+        try:
+            if path.exists():
+                image = pygame.image.load(str(path)).convert_alpha()
+                textures[mob_type] = pygame.transform.scale(
+                    image, (MOB_SIZE * 2, MOB_SIZE * 2)
+                )
+            else:
+                print(f"[MOBS] Текстура не найдена: {path}")
+                textures[mob_type] = None
+        except (pygame.error, FileNotFoundError) as error:
+            print(f"[MOBS] Не удалось загрузить текстуру {path}: {error}")
+            textures[mob_type] = None
+
+    return textures
+
+
 # ============================================================
 # КЛАСС ОДНОГО МОБА
 # ============================================================
@@ -99,13 +141,11 @@ class Mob:
 
         self.speed = 105 if mob_type == "hostile" else 65
 
-        if mob_type == "hostile":
-            self.max_health = HOSTILE_MAX_HEALTH
-        else:
-            self.max_health = 30
-
-        self.health = self.max_health
-        self.alive = True
+        max_health = (
+            HOSTILE_MAX_HEALTH if mob_type == "hostile"
+            else PEACEFUL_MAX_HEALTH
+        )
+        self.health_component = Health(max_health)
 
         # Таймер атаки и случайного перемещения
         self.attack_timer = 0.0
@@ -122,6 +162,29 @@ class Mob:
 
         # Небольшое случайное смещение, чтобы мобы не двигались одинаково
         self.choose_new_direction()
+
+    @property
+    def health(self):
+        return self.health_component.current
+
+    @health.setter
+    def health(self, value):
+        self.health_component.current = max(0, min(
+            self.health_component.max_health, value
+        ))
+
+    @property
+    def max_health(self):
+        return self.health_component.max_health
+
+    @property
+    def alive(self):
+        return self.health_component.alive
+
+    @alive.setter
+    def alive(self, value):
+        if not value:
+            self.health_component.current = 0
 
     def choose_new_direction(self):
         """Выбирает случайное направление для свободного перемещения."""
@@ -283,10 +346,27 @@ class MobManager:
         self.mobs = []
         self.spawn_timer = SPAWN_INTERVAL
 
-        self.player_max_health = PLAYER_MAX_HEALTH
-        self.player_health = player_health
+        self.player_health_component = Health(PLAYER_MAX_HEALTH)
+        self.player_health_component.current = max(
+            0, min(PLAYER_MAX_HEALTH, player_health)
+        )
 
         self.sounds = load_sounds()
+        self.textures = load_textures()
+
+    @property
+    def player_health(self):
+        return self.player_health_component.current
+
+    @player_health.setter
+    def player_health(self, value):
+        self.player_health_component.current = max(0, min(
+            self.player_health_component.max_health, value
+        ))
+
+    @property
+    def player_max_health(self):
+        return self.player_health_component.max_health
 
     # --------------------------------------------------------
     # ЗВУКИ И ЗДОРОВЬЕ ИГРОКА
@@ -301,15 +381,15 @@ class MobManager:
         if self.player_health <= 0:
             return
 
-        self.player_health = max(0, self.player_health - damage)
+        actual_damage = self.player_health_component.take_damage(damage)
         self.play_sound("player_hit")
-        print(f"Игрок получил {damage} урона. HP: {self.player_health}")
+        print(
+            f"Игрок получил {actual_damage} урона. "
+            f"HP: {self.player_health}"
+        )
 
     def heal_player(self, amount):
-        self.player_health = min(
-            self.player_max_health,
-            self.player_health + amount
-        )
+        self.player_health_component.heal(amount)
 
     # --------------------------------------------------------
     # ПРОВЕРКА КАРТЫ И СТОЛКНОВЕНИЙ
@@ -453,7 +533,7 @@ class MobManager:
         if target is None:
             return False
 
-        target.health -= PLAYER_DAMAGE
+        target.health_component.take_damage(PLAYER_DAMAGE)
         manager_sound = (
             "hostile_hit" if target.mob_type == "hostile"
             else "peaceful_hit"
@@ -483,18 +563,22 @@ class MobManager:
             screen_x = int(mob.x - camera_x)
             screen_y = int(mob.y - camera_y)
 
-            # Пока нет спрайтов мобов — используются цветные фигуры.
-            if mob.mob_type == "hostile":
-                color = (190, 55, 55)
+            # Если текстура указана и загрузилась — рисуем её.
+            # Иначе используем цветной круг как временную заглушку.
+            texture = self.textures.get(mob.mob_type)
+            if texture is not None:
+                texture_rect = texture.get_rect(
+                    center=(screen_x, screen_y)
+                )
+                screen.blit(texture, texture_rect)
             else:
-                color = (235, 225, 175)
-
-            pygame.draw.circle(
-                screen,
-                color,
-                (screen_x, screen_y),
-                MOB_SIZE // 2
-            )
+                color = (
+                    (190, 55, 55) if mob.mob_type == "hostile"
+                    else (235, 225, 175)
+                )
+                pygame.draw.circle(
+                    screen, color, (screen_x, screen_y), MOB_SIZE // 2
+                )
 
             # Полоска здоровья показывается, если моб ранен.
             if mob.health < mob.max_health:
