@@ -342,15 +342,15 @@ def run_game():
     camera_y = 0
 
     # =======================
-    # ПРОВЕРКА ВОДЫ
+    # ПРОВЕРКА ВОДЫ (ЗАПРЕТ ВХОДА)
     # =======================
 
-    def is_player_in_water(px, py):
+    def is_walkable_player(px, py):
         tile_x = int(px // TILE_SIZE)
         tile_y = int(py // TILE_SIZE)
-        if 0 <= tile_x < MAP_WIDTH and 0 <= tile_y < MAP_HEIGHT:
-            return world[tile_y][tile_x] == "water"
-        return False
+        if not (0 <= tile_x < MAP_WIDTH and 0 <= tile_y < MAP_HEIGHT):
+            return False
+        return world[tile_y][tile_x] != "water"
 
     # =======================
     # ОТРИСОВКА
@@ -383,38 +383,7 @@ def run_game():
         screen_x = int(player_x - camera_x - PLAYER_FRAME_WIDTH // 2)
         screen_y = int(player_y - camera_y - PLAYER_FRAME_HEIGHT)
 
-        in_water = is_player_in_water(player_x, player_y)
-
-        if in_water:
-            sink_offset = int(PLAYER_FRAME_HEIGHT * 0.18)
-            screen_y += sink_offset
-
         screen.blit(img, (screen_x, screen_y))
-
-        # Поверх ног рисуем текстуру воды (обрезанный тайл)
-        if in_water:
-            water_tile = textures["water"]
-            tile_h = water_tile.get_height()
-
-            visible_leg_h = min(int(PLAYER_FRAME_HEIGHT * 0.22), tile_h)
-
-            water_src = pygame.Rect(
-                0,
-                tile_h - visible_leg_h,
-                water_tile.get_width(),
-                visible_leg_h
-            )
-            water_part = water_tile.subsurface(water_src)
-
-            water_part = pygame.transform.scale(
-                water_part,
-                (PLAYER_FRAME_WIDTH, visible_leg_h)
-            )
-
-            screen.blit(
-                water_part,
-                (screen_x, screen_y + PLAYER_FRAME_HEIGHT - visible_leg_h)
-            )
 
     def draw_attack():
         if not attack_active or damage_image is None:
@@ -491,12 +460,20 @@ def run_game():
             dx /= math.sqrt(2)
             dy /= math.sqrt(2)
 
-        speed_mult = 0.6 if is_player_in_water(player_x, player_y) else 1.0
-        player_x += dx * PLAYER_SPEED * speed_mult * dt
-        player_y += dy * PLAYER_SPEED * speed_mult * dt
+        # Движение с проверкой, что игрок не входит в воду
+        move_x = dx * PLAYER_SPEED * dt
+        move_y = dy * PLAYER_SPEED * dt
 
-        player_x = max(0, min(player_x, MAP_WIDTH * TILE_SIZE))
-        player_y = max(0, min(player_y, MAP_HEIGHT * TILE_SIZE))
+        new_x = player_x + move_x
+        new_y = player_y + move_y
+
+        new_x = max(0, min(new_x, MAP_WIDTH * TILE_SIZE))
+        new_y = max(0, min(new_y, MAP_HEIGHT * TILE_SIZE))
+
+        if is_walkable_player(new_x, player_y):
+            player_x = new_x
+        if is_walkable_player(player_x, new_y):
+            player_y = new_y
 
         if dx == 0 and dy == 0:
             new_state = "idle"
