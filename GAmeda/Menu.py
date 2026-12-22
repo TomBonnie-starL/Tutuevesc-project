@@ -41,7 +41,7 @@ class Button:
     def __init__(self, x, y, w, h, text, size=36):
         self.rect = pygame.Rect(x, y, w, h)
         self.text = text
-        self.font = pygame.font.Font(resource_path("arial.ttf"), size)
+        self.font = pygame.font.SysFont("Arial", size)
         self.timer = 0
 
     def draw(self):
@@ -133,7 +133,7 @@ buttons = [btn_play, btn_settings, btn_exit, btn_authors]
 running = True
 clock = pygame.time.Clock()
 
-title_font = pygame.font.Font(resource_path("arial.ttf"), 64)
+title_font = pygame.font.SysFont("Arial", 64, bold=True)
 
 while running:
 
