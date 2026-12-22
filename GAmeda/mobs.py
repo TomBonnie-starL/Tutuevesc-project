@@ -530,8 +530,8 @@ class MobManager:
                     (bar_x, bar_y, health_width, bar_height)
                 )
 
-    def draw_player_health(self, screen, x=20, y=20):
-        font = pygame.font.Font(resource_path("arial.ttf"), 24)
+        def draw_player_health(self, screen, x=20, y=20):
+        font = pygame.font.SysFont("Arial", 24)
         text = font.render(
             f"HP: {self.player_health}/{self.player_max_health}",
             True,
