@@ -13,7 +13,6 @@ pygame.init()
 # -------------- ПУТИ К РЕСУРСАМ ---------------
 
 def resource_path(relative_path):
-    """Возвращает абсолютный путь к ресурсу, работает и в .exe, и при запуске .py"""
     try:
         base_path = sys._MEIPASS
     except AttributeError:
