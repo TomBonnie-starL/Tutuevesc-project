@@ -440,3 +440,101 @@ class MobManager:
         position = self.find_spawn_position(player_x, player_y)
         if position is None:
             return False
+
+        if mob_type is None:
+            mob_type = random.choices(
+                ["peaceful", "hostile"],
+                weights=[75, 25],
+                k=1
+            )[0]
+
+        mob = Mob(position[0], position[1], mob_type)
+        mob._frames = self.textures.get(mob_type, {})
+        self.mobs.append(mob)
+        return True
+
+    def remove_far_mobs(self, player_x, player_y):
+        self.mobs = [
+            mob for mob in self.mobs
+            if mob.get_distance(player_x, player_y) <= DESPAWN_RADIUS
+        ]
+
+    def update(self, dt, player_x, player_y):
+        self.remove_far_mobs(player_x, player_y)
+
+        self.spawn_timer -= dt
+
+        if self.spawn_timer <= 0:
+            if len(self.mobs) < MAX_MOBS:
+                self.spawn_mob(player_x, player_y)
+
+            self.spawn_timer = SPAWN_INTERVAL
+
+        for mob in self.mobs:
+            mob.update(dt, self, player_x, player_y)
+
+        self.mobs = [mob for mob in self.mobs if mob.alive]
+
+    def draw(self, screen, camera_x, camera_y):
+        for mob in self.mobs:
+            if not mob.alive:
+                continue
+
+            screen_x = int(mob.x - camera_x)
+            screen_y = int(mob.y - camera_y)
+
+            frames = mob.get_frames()
+
+            if frames:
+                image = frames[mob.anim_frame % len(frames)]
+
+                flip = False
+                if mob.mob_type == "peaceful":
+                    flip = (mob.facing < 0)
+                else:
+                    flip = (mob.facing > 0)
+
+                if flip:
+                    image = pygame.transform.flip(image, True, False)
+
+                texture_rect = image.get_rect(
+                    center=(screen_x, screen_y)
+                )
+                screen.blit(image, texture_rect)
+            else:
+                color = (
+                    (190, 55, 55) if mob.mob_type == "hostile"
+                    else (235, 225, 175)
+                )
+                pygame.draw.circle(
+                    screen, color, (screen_x, screen_y), MOB_SIZE // 2
+                )
+
+            if mob.health < mob.max_health:
+                bar_width = 34
+                bar_height = 5
+                bar_x = screen_x - bar_width // 2
+                bar_y = screen_y - MOB_SIZE // 2 - 10
+
+                pygame.draw.rect(
+                    screen, (70, 30, 30),
+                    (bar_x, bar_y, bar_width, bar_height)
+                )
+
+                health_width = int(
+                    bar_width * mob.health / mob.max_health
+                )
+
+                pygame.draw.rect(
+                    screen, (50, 210, 70),
+                    (bar_x, bar_y, health_width, bar_height)
+                )
+
+    def draw_player_health(self, screen, x=20, y=20):
+        font = pygame.font.Font(resource_path("arial.ttf"), 24)
+        text = font.render(
+            f"HP: {self.player_health}/{self.player_max_health}",
+            True,
+            (255, 255, 255)
+        )
+        screen.blit(text, (x, y))
