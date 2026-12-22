@@ -164,7 +164,23 @@ while running:
                             pygame.quit()
 
                             main_path = Path(__file__).parent / "main.py"
-                            subprocess.run([sys.executable, str(main_path)])
+
+                            try:
+                                result = subprocess.run(
+                                    [sys.executable, str(main_path)],
+                                    cwd=str(Path(__file__).parent),
+                                    capture_output=True,
+                                    text=True
+                                )
+
+                                if result.returncode != 0:
+                                    print("=== main.py упал ===")
+                                    print("STDOUT:")
+                                    print(result.stdout)
+                                    print("STDERR:")
+                                    print(result.stderr)
+                            except Exception as e:
+                                print("Не удалось запустить main.py:", e)
 
                             sys.exit()
 
