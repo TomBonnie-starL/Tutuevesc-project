@@ -69,6 +69,9 @@ MOB_ANIM_FOLDERS = {
 MOB_SPRITE_SIZE = 160
 MOB_ANIM_SPEED = 8.0
 
+# Эдуард дополнительно увеличивается
+EDUARD_SPRITE_SIZE = 240
+
 # Параметры «левитации» Эдуарда
 EDUARD_FLOAT_AMPLITUDE = 14.0
 EDUARD_FLOAT_SPEED = 3.2
@@ -115,12 +118,11 @@ def list_pngs(folder_name):
     return files
 
 
-def load_scaled_image(path):
+def load_scaled_image(path, max_size):
     image = pygame.image.load(str(path)).convert_alpha()
     w, h = image.get_size()
 
-    # Сохраняем пропорции: вписываем в квадрат MOB_SPRITE_SIZE x MOB_SPRITE_SIZE
-    scale = min(MOB_SPRITE_SIZE / w, MOB_SPRITE_SIZE / h)
+    scale = min(max_size / w, max_size / h)
     new_w = max(1, int(w * scale))
     new_h = max(1, int(h * scale))
 
@@ -132,6 +134,8 @@ def load_textures():
 
     for mob_type, states in MOB_ANIM_FOLDERS.items():
         textures[mob_type] = {}
+        max_size = EDUARD_SPRITE_SIZE if mob_type == "hostile" else MOB_SPRITE_SIZE
+
         for state, folder_name in states.items():
             files = list_pngs(folder_name)
             if not files:
@@ -142,7 +146,7 @@ def load_textures():
             frames = []
             for f in files:
                 try:
-                    frames.append(load_scaled_image(f))
+                    frames.append(load_scaled_image(f, max_size))
                 except (pygame.error, FileNotFoundError) as error:
                     print(f"[MOBS] Не удалось загрузить {f}: {error}")
             textures[mob_type][state] = frames
@@ -480,85 +484,3 @@ class MobManager:
         self.remove_far_mobs(player_x, player_y)
 
         self.spawn_timer -= dt
-
-        if self.spawn_timer <= 0:
-            if len(self.mobs) < MAX_MOBS:
-                self.spawn_mob(player_x, player_y)
-
-            self.spawn_timer = SPAWN_INTERVAL
-
-        for mob in self.mobs:
-            mob.update(dt, self, player_x, player_y)
-
-        self.mobs = [mob for mob in self.mobs if mob.alive]
-
-    def draw(self, screen, camera_x, camera_y):
-        for mob in self.mobs:
-            if not mob.alive:
-                continue
-
-            screen_x = int(mob.x - camera_x)
-            screen_y = int(mob.y - camera_y)
-
-            if mob.mob_type == "hostile":
-                screen_y += int(math.sin(mob.float_phase) * EDUARD_FLOAT_AMPLITUDE)
-                screen_x += int(
-                    math.sin(mob.float_phase * EDUARD_SWAY_SPEED) * EDUARD_SWAY_AMPLITUDE
-                )
-
-            frames = mob.get_frames()
-
-            if frames:
-                image = frames[mob.anim_frame % len(frames)]
-
-                flip = False
-                if mob.mob_type == "peaceful":
-                    flip = (mob.facing < 0)
-                else:
-                    flip = (mob.facing > 0)
-
-                if flip:
-                    image = pygame.transform.flip(image, True, False)
-
-                texture_rect = image.get_rect(center=(screen_x, screen_y))
-                screen.blit(image, texture_rect)
-
-                sprite_half_h = image.get_height() // 2
-            else:
-                color = (
-                    (190, 55, 55) if mob.mob_type == "hostile"
-                    else (235, 225, 175)
-                )
-                pygame.draw.circle(
-                    screen, color, (screen_x, screen_y), MOB_SIZE // 2
-                )
-                sprite_half_h = MOB_SIZE // 2
-
-            if mob.health < mob.max_health:
-                bar_width = 34
-                bar_height = 5
-                bar_x = screen_x - bar_width // 2
-                bar_y = screen_y - sprite_half_h - 10
-
-                pygame.draw.rect(
-                    screen, (70, 30, 30),
-                    (bar_x, bar_y, bar_width, bar_height)
-                )
-
-                health_width = int(
-                    bar_width * mob.health / mob.max_health
-                )
-
-                pygame.draw.rect(
-                    screen, (50, 210, 70),
-                    (bar_x, bar_y, health_width, bar_height)
-                )
-
-    def draw_player_health(self, screen, x=20, y=20):
-        font = pygame.font.SysFont("Arial", 24)
-        text = font.render(
-            f"HP: {self.player_health}/{self.player_max_health}",
-            True,
-            (255, 255, 255)
-        )
-        screen.blit(text, (x, y))
