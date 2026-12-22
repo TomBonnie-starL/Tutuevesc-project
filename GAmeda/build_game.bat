@@ -1,7 +1,7 @@
 @echo off
 cd /d "%~dp0"
 
-echo Building Alconautia.exe with menu...
+echo Building Alconautia.exe
 
 py -3 -m pip install --upgrade pip
 py -3 -m pip install pygame noise pyinstaller
