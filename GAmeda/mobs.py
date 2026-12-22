@@ -65,8 +65,15 @@ MOB_ANIM_FOLDERS = {
     },
 }
 
-MOB_SPRITE_SIZE = MOB_SIZE * 2
+# Мобы почти в рост игрока
+MOB_SPRITE_SIZE = 160
 MOB_ANIM_SPEED = 8.0
+
+# Параметры «левитации» Эдуарда
+EDUARD_FLOAT_AMPLITUDE = 14.0     # на сколько пикселей качается вверх-вниз
+EDUARD_FLOAT_SPEED = 3.2          # скорость покачивания
+EDUARD_SWAY_AMPLITUDE = 6.0       # горизонтальное покачивание
+EDUARD_SWAY_SPEED = 1.7
 
 
 def load_sounds():
@@ -167,6 +174,9 @@ class Mob:
         self.anim_frame = 0
 
         self._frames = {}
+
+        # Фаза покачивания Эдуарда
+        self.float_phase = random.uniform(0, math.tau)
 
         self.choose_new_direction()
 
@@ -277,6 +287,8 @@ class Mob:
         if self.mob_type == "hostile":
             self.state = "idle"
             self.anim_frame = 0
+            # Фаза покачивания для Эдуарда
+            self.float_phase += dt * EDUARD_FLOAT_SPEED
             return
 
         self.state = "walk" if moving else "idle"
@@ -483,6 +495,13 @@ class MobManager:
             screen_x = int(mob.x - camera_x)
             screen_y = int(mob.y - camera_y)
 
+            # Эдуард «летает»: покачиваем его вверх-вниз и немного в стороны
+            if mob.mob_type == "hostile":
+                screen_y += int(math.sin(mob.float_phase) * EDUARD_FLOAT_AMPLITUDE)
+                screen_x += int(
+                    math.sin(mob.float_phase * EDUARD_SWAY_SPEED) * EDUARD_SWAY_AMPLITUDE
+                )
+
             frames = mob.get_frames()
 
             if frames:
@@ -514,7 +533,7 @@ class MobManager:
                 bar_width = 34
                 bar_height = 5
                 bar_x = screen_x - bar_width // 2
-                bar_y = screen_y - MOB_SIZE // 2 - 10
+                bar_y = screen_y - MOB_SPRITE_SIZE // 2 - 10
 
                 pygame.draw.rect(
                     screen, (70, 30, 30),
