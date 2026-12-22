@@ -4,7 +4,7 @@ cd /d "%~dp0"
 echo Building Alconautia.exe
 
 py -3 -m pip install --upgrade pip
-py -3 -m pip install pygame noise pyinstaller
+py -3 -m pip install pygame pyinstaller
 
 if exist build rmdir /s /q build
 if exist dist rmdir /s /q dist
@@ -16,8 +16,6 @@ py -3 -m PyInstaller --noconfirm --onefile --console ^
   --distpath "." ^
   --workpath "build" ^
   --specpath "." ^
-  --hidden-import noise ^
-  --collect-all noise ^
   --add-data "Chicken_Idle;Chicken_Idle" ^
   --add-data "Chicken_Walk;Chicken_Walk" ^
   --add-data "Eduard;Eduard" ^
