@@ -12,7 +12,6 @@ from combat import CombatManager
 
 
 def resource_path(relative_path):
-    """Возвращает абсолютный путь к ресурсу, работает и в .exe, и при запуске .py"""
     try:
         base_path = sys._MEIPASS
     except AttributeError:
@@ -21,37 +20,50 @@ def resource_path(relative_path):
 
 
 def run_game():
+    if getattr(sys, "frozen", False):
+        LOG_DIR = Path(sys.executable).parent
+    else:
+        LOG_DIR = Path(__file__).parent
+
+    startup_log = LOG_DIR / "startup.log"
+
+    def log(msg):
+        try:
+            with open(startup_log, "a", encoding="utf-8") as f:
+                f.write(msg + "\n")
+        except Exception:
+            pass
+
+    log("=== run_game start ===")
+
     pygame.init()
+    log("pygame.init ok")
+
     pygame.display.init()
+    log("display.init ok")
+
     if not pygame.mixer.get_init():
         pygame.mixer.init()
+    log("mixer.init ok")
 
-    # окно
     FPS = 60
-
-    # размер карты
     MAP_WIDTH = 500
     MAP_HEIGHT = 500
-
     TILE_SIZE = 64
 
     screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
     WIDTH, HEIGHT = screen.get_size()
     pygame.display.set_caption("Alconautia")
+    log(f"set_mode ok: {WIDTH}x{HEIGHT}")
 
     clock = pygame.time.Clock()
 
-    # путь к папке текстур
     TEXTURE_DIR = Path(resource_path("textures"))
 
     def load_textures(filename):
         path = TEXTURE_DIR / filename
-
         if not path.exists():
-            raise FileNotFoundError(
-                f"error иди ищи файлы, их нет {path}"
-            )
-
+            raise FileNotFoundError(f"error иди ищи файлы, их нет {path}")
         image = pygame.image.load(str(path)).convert()
         image = pygame.transform.scale(image, (TILE_SIZE, TILE_SIZE))
         return image
@@ -62,12 +74,9 @@ def run_game():
         "stone": load_textures("stone.png"),
         "water": load_textures("water.png")
     }
-
-    # =======================
-    # генерация
+    log("textures loaded")
 
     WORLD_SEED = random.randint(0, 1000000)
-
     TERRAIN_SCALE = 55.0
     MOISTURE_SCALE = 35.0
 
@@ -75,9 +84,7 @@ def run_game():
 
     for y in range(MAP_HEIGHT):
         row = []
-
         for x in range(MAP_WIDTH):
-
             elevation = noise.pnoise2(
                 x / MOISTURE_SCALE,
                 y / MOISTURE_SCALE,
@@ -86,7 +93,6 @@ def run_game():
                 lacunarity=2.0,
                 base=WORLD_SEED
             )
-
             moisture = noise.pnoise2(
                 x / MOISTURE_SCALE,
                 y / MOISTURE_SCALE,
@@ -98,60 +104,22 @@ def run_game():
 
             if elevation < -0.08:
                 tile = "water"
-
             elif elevation < 0.0015:
                 tile = "sand"
-
             elif moisture < -0.25 and elevation < 0.05:
                 tile = "stone"
-
             else:
                 tile = "grass"
 
             row.append(tile)
-
         world.append(row)
 
-    # ==========
-    # старьё
-    #random.seed(42)
-    #
-    #islands = [
-    #    (20, 20, 10, 8, "grass"),
-    #    (55, 25, 13, 9, "grass"),
-    #    (35, 65, 11, 10, "grass"),
-    #    (75, 72, 12, 10, "stone")
-    #]
-    #
-    #world = []
-    #
-    #for y in range(MAP_HEIGHT):
-    #    row = []
-    #    for x in range(MAP_WIDTH):
-    #        tile = "water"
-    #        for cx, cy, rx, ry, biome in islands:
-    #            dx = (x - cx) / rx
-    #            dy = (y - cy) / ry
-    #            distance = math.sqrt(dx ** 2 + dy ** 2)
-    #
-    #            noise = random.Random(x * 1000 + y).uniform(-0.08, 0.08)
-    #
-    #            if distance < 1 + noise:
-    #                if distance < 0.78:
-    #                    tile = "sand"
-    #                else:
-    #                    tile = biome
-    #                break
-    #
-    #        row.append(tile)
-    #    world.append(row)
-    # ===========================================
+    log("world generated")
 
-    # менеджеры мобов и боя
     mob_manager = MobManager(world)
     combat_manager = CombatManager(mob_manager)
+    log("mobs + combat created")
 
-    # анимации персонажа
     BASE_DIR = Path(resource_path("."))
 
     TARGET_PLAYER_HEIGHT = int(TILE_SIZE * 5)
@@ -204,10 +172,6 @@ def run_game():
     CANVAS_W = max_w
     CANVAS_H = max_h
 
-    print(f"[anim] эталон: {reference_files[0].name} "
-          f"{reference_img.get_width()}x{reference_img.get_height()}, "
-          f"scale={SCALE:.3f}, canvas={CANVAS_W}x{CANVAS_H}")
-
     def load_frames(folder_name):
         files = list_pngs(folder_name)
         frames = []
@@ -232,8 +196,8 @@ def run_game():
 
     PLAYER_FRAME_HEIGHT = CANVAS_H
     PLAYER_FRAME_WIDTH = CANVAS_W
+    log("player frames loaded")
 
-    # игрок
     player_x = 20 * TILE_SIZE
     player_y = 20 * TILE_SIZE
 
@@ -243,7 +207,6 @@ def run_game():
     player_timer = 0.0
     player_flip = False
 
-    # удар Славы
     DAMAGE_DIR = BASE_DIR / "Slava damage and sound"
     DAMAGE_SOUND_PATH = DAMAGE_DIR / "Slava_dam_sound.mp3"
     DAMAGE_IMAGE_PATH = DAMAGE_DIR / "Slava_damage.png"
@@ -279,11 +242,9 @@ def run_game():
     attack_angle = 0.0
     ATTACK_FADE_TIME = 0.4
 
-    # камера
     camera_x = 0
     camera_y = 0
 
-    # Отрисовка карты
     def draw_world():
         start_x = max(0, int(camera_x // TILE_SIZE))
         start_y = max(0, int(camera_y // TILE_SIZE))
@@ -298,7 +259,6 @@ def run_game():
                 screen_y = int(y * TILE_SIZE - camera_y)
                 screen.blit(textures[tile], (screen_x, screen_y))
 
-    # Отрисовка персонажа
     def draw_player():
         if attack_active:
             return
@@ -314,7 +274,6 @@ def run_game():
 
         screen.blit(img, (screen_x, screen_y))
 
-    # Отрисовка удара
     def draw_attack():
         if not attack_active or damage_image is None:
             return
@@ -336,7 +295,8 @@ def run_game():
         rect = image.get_rect(midbottom=(screen_x, screen_y))
         screen.blit(image, rect)
 
-    # Ещё один цикл игровой
+    log("enter main loop")
+
     running = True
 
     while running:
@@ -371,7 +331,6 @@ def run_game():
                             player_y
                         )
 
-        # движение
         keys = pygame.key.get_pressed()
 
         dx = 0
@@ -396,7 +355,6 @@ def run_game():
         player_x = max(0, min(player_x, MAP_WIDTH * TILE_SIZE))
         player_y = max(0, min(player_y, MAP_HEIGHT * TILE_SIZE))
 
-        # выбор анимации
         if dx == 0 and dy == 0:
             new_state = "idle"
             new_direction = player_direction
@@ -423,7 +381,6 @@ def run_game():
 
         player_flip = (player_direction == "right")
 
-        # таймеры удара
         if attack_cooldown_timer > 0:
             attack_cooldown_timer -= dt
 
@@ -440,11 +397,9 @@ def run_game():
         camera_x = max(0, min(camera_x, MAP_WIDTH * TILE_SIZE - WIDTH))
         camera_y = max(0, min(camera_y, MAP_HEIGHT * TILE_SIZE - HEIGHT))
 
-        # обновление мобов и боя
         mob_manager.update(dt, player_x, player_y)
         combat_manager.update(dt, player_x, player_y)
 
-        # отрисовка
         screen.fill((30, 80, 120))
 
         draw_world()
@@ -457,6 +412,7 @@ def run_game():
 
         pygame.display.flip()
 
+    log("=== run_game end ===")
     pygame.quit()
 
 
