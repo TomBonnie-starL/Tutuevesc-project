@@ -2,11 +2,22 @@ import pygame
 import random
 import math
 import re
+import os
+import sys
 import noise
 from pathlib import Path
 
 from mobs import MobManager
 from combat import CombatManager
+
+
+def resource_path(relative_path):
+    """Возвращает абсолютный путь к ресурсу, работает и в .exe, и при запуске .py"""
+    try:
+        base_path = sys._MEIPASS
+    except AttributeError:
+        base_path = os.path.dirname(os.path.abspath(__file__))
+    return os.path.join(base_path, relative_path)
 
 
 def run_game():
@@ -28,7 +39,7 @@ def run_game():
     clock = pygame.time.Clock()
 
     # путь к папке текстур
-    TEXTURE_DIR = Path(__file__).parent / "textures"
+    TEXTURE_DIR = Path(resource_path("textures"))
 
     def load_textures(filename):
         path = TEXTURE_DIR / filename
@@ -138,7 +149,7 @@ def run_game():
     combat_manager = CombatManager(mob_manager)
 
     # анимации персонажа
-    BASE_DIR = Path(__file__).parent
+    BASE_DIR = Path(resource_path("."))
 
     TARGET_PLAYER_HEIGHT = int(TILE_SIZE * 5)
     ANIM_SPEED = 0.12
