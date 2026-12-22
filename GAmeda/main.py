@@ -183,6 +183,42 @@ player_timer = 0.0
 player_flip = False
 
 
+# удар Славы
+
+DAMAGE_DIR = BASE_DIR / "Slava damage and sound"
+DAMAGE_SOUND_PATH = DAMAGE_DIR / "Slava_dam_sound.mp3"
+DAMAGE_IMAGE_PATH = DAMAGE_DIR / "Slava_damage.png"
+
+damage_sound = None
+if DAMAGE_SOUND_PATH.exists():
+    try:
+        damage_sound = pygame.mixer.Sound(str(DAMAGE_SOUND_PATH))
+    except pygame.error as e:
+        print(f"[damage] Не удалось загрузить звук: {e}")
+else:
+    print(f"[damage] Нет файла звука: {DAMAGE_SOUND_PATH}")
+
+damage_image = None
+if DAMAGE_IMAGE_PATH.exists():
+    try:
+        damage_image = pygame.image.load(str(DAMAGE_IMAGE_PATH)).convert_alpha()
+        damage_image = pygame.transform.scale(
+            damage_image,
+            (int(TILE_SIZE * 1.6), int(TILE_SIZE * 1.6))
+        )
+    except pygame.error as e:
+        print(f"[damage] Не удалось загрузить спрайт: {e}")
+else:
+    print(f"[damage] Нет файла спрайта: {DAMAGE_IMAGE_PATH}")
+
+attack_active = False
+attack_timer = 0.0
+ATTACK_DURATION = 0.18
+ATTACK_COOLDOWN = 0.35
+attack_cooldown_timer = 0.0
+attack_angle = 0.0
+
+
 # камера
 
 camera_x = 0
@@ -221,6 +257,22 @@ def draw_player():
     screen.blit(img, (screen_x, screen_y))
 
 
+# Отрисовка удара
+
+def draw_attack():
+    if not attack_active or damage_image is None:
+        return
+
+    offset = TILE_SIZE * 0.9
+    rad = math.radians(attack_angle)
+    hit_x = player_x + math.cos(rad) * offset
+    hit_y = player_y + math.sin(rad) * offset
+
+    rotated = pygame.transform.rotate(damage_image, -attack_angle)
+    rect = rotated.get_rect(center=(int(hit_x - camera_x), int(hit_y - camera_y)))
+    screen.blit(rotated, rect)
+
+
 # Ещё один цикл игровой
 
 running = True
@@ -231,6 +283,22 @@ while running:
     for event in pygame.event.get():
         if event.type == pygame.QUIT:
             running = False
+
+        if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+            if attack_cooldown_timer <= 0:
+                attack_active = True
+                attack_timer = ATTACK_DURATION
+                attack_cooldown_timer = ATTACK_COOLDOWN
+
+                mouse_x, mouse_y = event.pos
+                world_mouse_x = mouse_x + camera_x
+                world_mouse_y = mouse_y + camera_y
+                dx_attack = world_mouse_x - player_x
+                dy_attack = world_mouse_y - player_y
+                attack_angle = math.degrees(math.atan2(dy_attack, dx_attack))
+
+                if damage_sound:
+                    damage_sound.play()
 
     # движение
 
@@ -287,6 +355,15 @@ while running:
     # боковой спрайт смотрит налево
     player_flip = (player_direction == "right")
 
+    # таймеры удара
+    if attack_cooldown_timer > 0:
+        attack_cooldown_timer -= dt
+
+    if attack_active:
+        attack_timer -= dt
+        if attack_timer <= 0:
+            attack_active = False
+
     center_y = player_y - PLAYER_FRAME_HEIGHT / 2
 
     camera_x = player_x - WIDTH / 2
@@ -301,6 +378,7 @@ while running:
 
     draw_world()
     draw_player()
+    draw_attack()
 
     pygame.display.flip()
 
