@@ -1,19 +1,16 @@
 import pygame
 import random
-import sys
 import math
+import re
 import os
-import traceback
+import sys
 from pathlib import Path
 
-from main import run_game
+from mobs import MobManager
+from combat import CombatManager
 
-pygame.init()
-
-# -------------- ПУТИ К РЕСУРСАМ ---------------
 
 def resource_path(relative_path):
-    """Возвращает абсолютный путь к ресурсу, работает и в .exe, и при запуске .py"""
     try:
         base_path = sys._MEIPASS
     except AttributeError:
@@ -21,191 +18,518 @@ def resource_path(relative_path):
     return os.path.join(base_path, relative_path)
 
 
-# -------------- МЕНЮ ---------------
+# ---------- ПЛАВНЫЙ ШУМ (value noise) ----------
 
-screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
-WIDTH, HEIGHT = screen.get_size()
-pygame.display.set_caption("The Forgotten Bloom")
-
-background = pygame.image.load(resource_path("images/background.png"))
-background = pygame.transform.scale(background, (WIDTH, HEIGHT))
-
-pygame.mixer.init()
-pygame.mixer.music.load(resource_path("sounds/menu_music.mp3"))
-pygame.mixer.music.set_volume(0.3)
-pygame.mixer.music.play(-1)
-
-button_click_sound = pygame.mixer.Sound(resource_path("sounds/button_click.mp3"))
-button_click_sound.set_volume(1.6)
+def _hash2(ix, iy, seed):
+    n = math.sin(ix * 127.1 + iy * 311.7 + seed * 74.7) * 43758.5453
+    return n - math.floor(n)
 
 
-class Button:
-    def __init__(self, x, y, w, h, text, size=36):
-        self.rect = pygame.Rect(x, y, w, h)
-        self.text = text
-        self.font = pygame.font.SysFont("Arial", size)
-        self.timer = 0
-
-    def draw(self):
-        color = (200, 200, 200)
-
-        if self.rect.collidepoint(pygame.mouse.get_pos()):
-            color = (255, 255, 255)
-
-        if self.timer > 0:
-            color = (100, 255, 100)
-
-        pygame.draw.rect(screen, color, self.rect, border_radius=12)
-        pygame.draw.rect(screen, (50, 50, 50), self.rect, 2, border_radius=12)
-
-        text = self.font.render(self.text, True, (30, 30, 30))
-        text_rect = text.get_rect(center=self.rect.center)
-        screen.blit(text, text_rect)
-
-    def update(self):
-        if self.timer > 0:
-            self.timer -= 1
-
-    def click(self, mouse_pos):
-        if self.rect.collidepoint(mouse_pos):
-            self.timer = 10
-            button_click_sound.play()
-            return True
-        return False
+def _smooth(t):
+    return t * t * (3 - 2 * t)
 
 
-class Sparkle:
-    def __init__(self):
-        self.x = random.randint(0, WIDTH)
-        self.y = random.randint(0, HEIGHT)
-        self.size = random.randint(1, 3)
-        self.alpha = 100
-        self.speed_x = random.uniform(-0.3, 0.3)
-        self.speed_y = random.uniform(-0.3, 0.3)
-        self.time = random.random() * 6
+def value_noise(x, y, seed):
+    ix = math.floor(x)
+    iy = math.floor(y)
+    fx = x - ix
+    fy = y - iy
 
-    def update(self):
-        self.x += self.speed_x
-        self.y += self.speed_y
-        self.time += 0.05
+    v00 = _hash2(ix, iy, seed)
+    v10 = _hash2(ix + 1, iy, seed)
+    v01 = _hash2(ix, iy + 1, seed)
+    v11 = _hash2(ix + 1, iy + 1, seed)
 
-        self.alpha = int(128 + 127 * math.sin(self.time))
+    ux = _smooth(fx)
+    uy = _smooth(fy)
 
-        if self.x < 0:
-            self.x = WIDTH
-        if self.x > WIDTH:
-            self.x = 0
+    vx0 = v00 * (1 - ux) + v10 * ux
+    vx1 = v01 * (1 - ux) + v11 * ux
 
-        if self.y < 0:
-            self.y = HEIGHT
-        if self.y > HEIGHT:
-            self.y = 0
-
-    def draw(self):
-        sparkle = pygame.Surface((self.size * 4, self.size * 4), pygame.SRCALPHA)
-
-        pygame.draw.circle(
-            sparkle,
-            (255, 255, 200, self.alpha),
-            (self.size * 2, self.size * 2),
-            self.size
-        )
-
-        screen.blit(sparkle, (int(self.x), int(self.y)))
+    return vx0 * (1 - uy) + vx1 * uy
 
 
-sparkles = []
+def fbm(x, y, seed, octaves=4, persistence=0.5, lacunarity=2.0):
+    total = 0.0
+    amplitude = 1.0
+    frequency = 1.0
+    max_value = 0.0
 
-for i in range(150):
-    sparkles.append(Sparkle())
+    for _ in range(octaves):
+        total += value_noise(x * frequency, y * frequency, seed) * amplitude
+        max_value += amplitude
+        amplitude *= persistence
+        frequency *= lacunarity
 
-btn_w = 380
-btn_h = 75
-left_x = 80
-start_y = HEIGHT - 480
+    return total / max_value
 
-btn_play = Button(left_x, start_y, btn_w, btn_h, "Играть", 40)
-btn_settings = Button(left_x, start_y + 100, btn_w, btn_h, "Настройки", 40)
-btn_exit = Button(left_x, start_y + 200, btn_w, btn_h, "Выход", 40)
 
-btn_authors = Button(WIDTH - 160, HEIGHT - 60, 130, 40, "Авторы", 20)
+def run_game():
+    if getattr(sys, "frozen", False):
+        LOG_DIR = Path(sys.executable).parent
+    else:
+        LOG_DIR = Path(__file__).parent
 
-buttons = [btn_play, btn_settings, btn_exit, btn_authors]
+    startup_log = LOG_DIR / "startup.log"
 
-running = True
-clock = pygame.time.Clock()
+    def log(msg):
+        try:
+            with open(startup_log, "a", encoding="utf-8") as f:
+                f.write(msg + "\n")
+        except Exception:
+            pass
 
-title_font = pygame.font.SysFont("Arial", 64, bold=True)
+    log("=== run_game start ===")
 
-while running:
+    pygame.init()
+    pygame.display.init()
+    if not pygame.mixer.get_init():
+        pygame.mixer.init()
 
-    mouse_pos = pygame.mouse.get_pos()
+    FPS = 60
+    MAP_WIDTH = 500
+    MAP_HEIGHT = 500
+    TILE_SIZE = 64
 
-    for event in pygame.event.get():
+    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+    WIDTH, HEIGHT = screen.get_size()
+    pygame.display.set_caption("Alconautia")
+    log(f"set_mode ok: {WIDTH}x{HEIGHT}")
 
-        if event.type == pygame.QUIT:
-            running = False
+    clock = pygame.time.Clock()
 
-        if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
+    TEXTURE_DIR = Path(resource_path("textures"))
+
+    def load_textures(filename):
+        path = TEXTURE_DIR / filename
+        if not path.exists():
+            raise FileNotFoundError(f"error иди ищи файлы, их нет {path}")
+        image = pygame.image.load(str(path)).convert()
+        image = pygame.transform.scale(image, (TILE_SIZE, TILE_SIZE))
+        return image
+
+    textures = {
+        "grass": load_textures("grass.png"),
+        "sand": load_textures("sand.png"),
+        "stone": load_textures("stone.png"),
+        "water": load_textures("water.png")
+    }
+    log("textures loaded")
+
+    # =======================
+    # ГЕНЕРАЦИЯ ОСТРОВА
+    # =======================
+
+    WORLD_SEED = random.randint(0, 1000000)
+
+    # Размеры биомов в тайлах (крупные пятна, не шахматка)
+    ISLAND_SCALE = 55.0
+    BIOME_SCALE = 30.0
+
+    cx = MAP_WIDTH / 2
+    cy = MAP_HEIGHT / 2
+    max_dist = min(MAP_WIDTH, MAP_HEIGHT) / 2
+
+    world = [["water"] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
+
+    # Сначала строим карту высот и влажности
+    elevation_map = [[0.0] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
+    moisture_map = [[0.0] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
+
+    for y in range(MAP_HEIGHT):
+        for x in range(MAP_WIDTH):
+            # Нормализованное расстояние от центра (0 в центре, 1 на краю)
+            dx = (x - cx) / max_dist
+            dy = (y - cy) / max_dist
+            dist = math.sqrt(dx * dx + dy * dy)
+
+            # Плавный шум высоты
+            n = fbm(x / ISLAND_SCALE, y / ISLAND_SCALE, WORLD_SEED, octaves=4)
+            # n в [0, 1]; центр выше, края ниже
+            e = n * 1.15 - dist * 0.85
+            elevation_map[y][x] = e
+
+            # Плавный шум влажности
+            m = fbm(x / BIOME_SCALE, y / BIOME_SCALE, WORLD_SEED + 100, octaves=3)
+            moisture_map[y][x] = m
+
+    # Определяем уровни
+    WATER_LEVEL = 0.18
+    SAND_LEVEL = 0.26
+    STONE_LEVEL = 0.72
+
+    for y in range(MAP_HEIGHT):
+        for x in range(MAP_WIDTH):
+            e = elevation_map[y][x]
+            m = moisture_map[y][x]
+
+            if e < WATER_LEVEL:
+                world[y][x] = "water"
+            elif e < SAND_LEVEL:
+                world[y][x] = "sand"
+            elif m > STONE_LEVEL:
+                world[y][x] = "stone"
+            else:
+                world[y][x] = "grass"
+
+    # Страховка: песок только рядом с водой
+    for y in range(MAP_HEIGHT):
+        for x in range(MAP_WIDTH):
+            if world[y][x] != "sand":
+                continue
+            has_water = False
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    nx, ny = x + dx, y + dy
+                    if 0 <= nx < MAP_WIDTH and 0 <= ny < MAP_HEIGHT:
+                        if world[ny][nx] == "water":
+                            has_water = True
+                            break
+                if has_water:
+                    break
+            if not has_water:
+                world[y][x] = "grass"
+
+    log("world generated")
+
+    # =======================
+    # МОБЫ И БОЙ
+    # =======================
+
+    mob_manager = MobManager(world)
+    combat_manager = CombatManager(mob_manager)
+    log("mobs + combat created")
+
+    # =======================
+    # АНИМАЦИИ ИГРОКА
+    # =======================
+
+    BASE_DIR = Path(resource_path("."))
+
+    TARGET_PLAYER_HEIGHT = int(TILE_SIZE * 5)
+    ANIM_SPEED = 0.12
+    PLAYER_SPEED = 250
+
+    player_folders = {
+        ("idle", "down"):  "Slava_Idle/Front_Idle",
+        ("idle", "up"):    "Slava_Idle/Back_Idle",
+        ("idle", "left"):  "Slava_Idle/Side_Idle",
+        ("idle", "right"): "Slava_Idle/Side_Idle",
+
+        ("walk", "down"):  "Slava_walk/Front_Walk",
+        ("walk", "up"):    "Slava_walk/Back_Walk",
+        ("walk", "left"):  "Slava_walk/Side_Walk",
+        ("walk", "right"): "Slava_walk/Side_Walk",
+    }
+
+    def natural_key(path):
+        return [
+            int(part) if part.isdigit() else part.lower()
+            for part in re.split(r"(\d+)", path.stem)
+        ]
+
+    def list_pngs(folder_name):
+        folder = BASE_DIR / folder_name
+        if not folder.exists():
+            raise FileNotFoundError(f"Нет папки с анимацией: {folder}")
+        files = sorted(folder.glob("*.png"), key=natural_key)
+        if not files:
+            raise FileNotFoundError(f"В папке нет png: {folder}")
+        return files
+
+    reference_files = list_pngs(player_folders[("idle", "down")])
+    reference_img = pygame.image.load(str(reference_files[0])).convert_alpha()
+    SCALE = TARGET_PLAYER_HEIGHT / reference_img.get_height()
+
+    max_w = 0
+    max_h = 0
+    for folder_name in player_folders.values():
+        for f in list_pngs(folder_name):
+            img = pygame.image.load(str(f)).convert_alpha()
+            w = max(1, int(img.get_width() * SCALE))
+            h = max(1, int(img.get_height() * SCALE))
+            if w > max_w:
+                max_w = w
+            if h > max_h:
+                max_h = h
+
+    CANVAS_W = max_w
+    CANVAS_H = max_h
+
+    def load_frames(folder_name):
+        files = list_pngs(folder_name)
+        frames = []
+        for f in files:
+            img = pygame.image.load(str(f)).convert_alpha()
+            new_size = (
+                max(1, int(img.get_width() * SCALE)),
+                max(1, int(img.get_height() * SCALE)),
+            )
+            img = pygame.transform.scale(img, new_size)
+
+            canvas = pygame.Surface((CANVAS_W, CANVAS_H), pygame.SRCALPHA)
+            ox = (CANVAS_W - img.get_width()) // 2
+            oy = CANVAS_H - img.get_height()
+            canvas.blit(img, (ox, oy))
+            frames.append(canvas)
+        return frames
+
+    player_frames = {}
+    for key, folder_name in player_folders.items():
+        player_frames[key] = load_frames(folder_name)
+
+    PLAYER_FRAME_HEIGHT = CANVAS_H
+    PLAYER_FRAME_WIDTH = CANVAS_W
+    log("player frames loaded")
+
+    # =======================
+    # ИГРОК
+    # =======================
+
+    # Ищем стартовую точку на суше ближе к центру
+    player_x = cx * TILE_SIZE
+    player_y = cy * TILE_SIZE
+
+    if world[int(cy)][int(cx)] == "water":
+        for r in range(1, 100):
+            found = False
+            for dy in range(-r, r + 1):
+                for dx in range(-r, r + 1):
+                    nx = int(cx) + dx
+                    ny = int(cy) + dy
+                    if 0 <= nx < MAP_WIDTH and 0 <= ny < MAP_HEIGHT:
+                        if world[ny][nx] != "water":
+                            player_x = nx * TILE_SIZE
+                            player_y = ny * TILE_SIZE
+                            found = True
+                            break
+                if found:
+                    break
+            if found:
+                break
+
+    player_state = "idle"
+    player_direction = "down"
+    player_frame_index = 0
+    player_timer = 0.0
+    player_flip = False
+
+    # =======================
+    # УДАР СЛАВЫ
+    # =======================
+
+    DAMAGE_DIR = BASE_DIR / "Slava damage and sound"
+    DAMAGE_SOUND_PATH = DAMAGE_DIR / "Slava_dam_sound.mp3"
+    DAMAGE_IMAGE_PATH = DAMAGE_DIR / "Slava_damage.png"
+
+    damage_sound = None
+    if DAMAGE_SOUND_PATH.exists():
+        try:
+            damage_sound = pygame.mixer.Sound(str(DAMAGE_SOUND_PATH))
+        except pygame.error as e:
+            print(f"[damage] Не удалось загрузить звук: {e}")
+    else:
+        print(f"[damage] Нет файла звука: {DAMAGE_SOUND_PATH}")
+
+    damage_image = None
+    if DAMAGE_IMAGE_PATH.exists():
+        try:
+            damage_image = pygame.image.load(str(DAMAGE_IMAGE_PATH)).convert_alpha()
+            target_h = PLAYER_FRAME_HEIGHT
+            target_w = max(1, int(
+                damage_image.get_width() * (target_h / damage_image.get_height())
+            ))
+            damage_image = pygame.transform.scale(damage_image, (target_w, target_h))
+        except pygame.error as e:
+            print(f"[damage] Не удалось загрузить спрайт: {e}")
+    else:
+        print(f"[damage] Нет файла спрайта: {DAMAGE_IMAGE_PATH}")
+
+    attack_active = False
+    attack_timer = 0.0
+    ATTACK_DURATION = 2.0
+    ATTACK_COOLDOWN = 2.0
+    attack_cooldown_timer = 0.0
+    attack_angle = 0.0
+    ATTACK_FADE_TIME = 0.4
+
+    camera_x = 0
+    camera_y = 0
+
+    # =======================
+    # ОТРИСОВКА
+    # =======================
+
+    def draw_world():
+        start_x = max(0, int(camera_x // TILE_SIZE))
+        start_y = max(0, int(camera_y // TILE_SIZE))
+
+        end_x = min(MAP_WIDTH, int((camera_x + WIDTH) // TILE_SIZE) + 2)
+        end_y = min(MAP_HEIGHT, int((camera_y + HEIGHT) // TILE_SIZE) + 2)
+
+        for y in range(start_y, end_y):
+            for x in range(start_x, end_x):
+                tile = world[y][x]
+                screen_x = int(x * TILE_SIZE - camera_x)
+                screen_y = int(y * TILE_SIZE - camera_y)
+                screen.blit(textures[tile], (screen_x, screen_y))
+
+    def draw_player():
+        if attack_active:
+            return
+
+        frames = player_frames[(player_state, player_direction)]
+        img = frames[player_frame_index % len(frames)]
+
+        if player_flip:
+            img = pygame.transform.flip(img, True, False)
+
+        screen_x = int(player_x - camera_x - PLAYER_FRAME_WIDTH // 2)
+        screen_y = int(player_y - camera_y - PLAYER_FRAME_HEIGHT)
+
+        screen.blit(img, (screen_x, screen_y))
+
+    def draw_attack():
+        if not attack_active or damage_image is None:
+            return
+
+        screen_x = int(player_x - camera_x)
+        screen_y = int(player_y - camera_y)
+
+        image = damage_image
+
+        if math.cos(math.radians(attack_angle)) < 0:
+            image = pygame.transform.flip(image, True, False)
+
+        if attack_timer < ATTACK_FADE_TIME:
+            alpha = int(255 * (attack_timer / ATTACK_FADE_TIME))
+            alpha = max(0, min(255, alpha))
+            image = image.copy()
+            image.set_alpha(alpha)
+
+        rect = image.get_rect(midbottom=(screen_x, screen_y))
+        screen.blit(image, rect)
+
+    log("enter main loop")
+
+    running = True
+
+    while running:
+        dt = clock.tick(FPS) / 1000
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
                 running = False
 
-        if event.type == pygame.MOUSEBUTTONDOWN:
-            if event.button == 1:
+            if event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                if attack_cooldown_timer <= 0:
+                    attack_active = True
+                    attack_timer = ATTACK_DURATION
+                    attack_cooldown_timer = ATTACK_COOLDOWN
 
-                for btn in buttons:
-                    if btn.click(mouse_pos):
-                        print("Нажата кнопка:", btn.text)
+                    mouse_x, mouse_y = event.pos
+                    world_mouse_x = mouse_x + camera_x
+                    world_mouse_y = mouse_y + camera_y
+                    dx_attack = world_mouse_x - player_x
+                    dy_attack = world_mouse_y - player_y
+                    attack_angle = math.degrees(math.atan2(dy_attack, dx_attack))
 
-                        if btn == btn_exit:
-                            running = False
+                    if damage_sound:
+                        damage_sound.play()
 
-                        if btn == btn_play:
-                            pygame.mixer.music.stop()
+                    if combat_manager is not None:
+                        combat_manager.player_attack(
+                            event.pos,
+                            camera_x,
+                            camera_y,
+                            player_x,
+                            player_y
+                        )
 
-                            if getattr(sys, "frozen", False):
-                                log_dir = Path(sys.executable).parent
-                            else:
-                                log_dir = Path(__file__).parent
+        keys = pygame.key.get_pressed()
 
-                            log_file = log_dir / "error.log"
+        dx = 0
+        dy = 0
 
-                            try:
-                                run_game()
-                            except BaseException:
-                                error_text = traceback.format_exc()
-                                print(error_text)
-                                try:
-                                    with open(log_file, "w", encoding="utf-8") as f:
-                                        f.write(error_text)
-                                except Exception:
-                                    pass
+        if keys[pygame.K_w]:
+            dy -= 1
+        if keys[pygame.K_s]:
+            dy += 1
+        if keys[pygame.K_a]:
+            dx -= 1
+        if keys[pygame.K_d]:
+            dx += 1
 
-                            sys.exit()
+        if dx != 0 and dy != 0:
+            dx /= math.sqrt(2)
+            dy /= math.sqrt(2)
 
-                        if btn == btn_settings:
-                            print("Настройки")
+        player_x += dx * PLAYER_SPEED * dt
+        player_y += dy * PLAYER_SPEED * dt
 
-                        if btn == btn_authors:
-                            print("Авторы")
+        player_x = max(0, min(player_x, MAP_WIDTH * TILE_SIZE))
+        player_y = max(0, min(player_y, MAP_HEIGHT * TILE_SIZE))
 
-    for btn in buttons:
-        btn.update()
+        if dx == 0 and dy == 0:
+            new_state = "idle"
+            new_direction = player_direction
+        else:
+            new_state = "walk"
 
-    screen.blit(background, (0, 0))
+            if abs(dy) >= abs(dx):
+                new_direction = "down" if dy > 0 else "up"
+            else:
+                new_direction = "right" if dx > 0 else "left"
 
-    for sp in sparkles:
-        sp.update()
-        sp.draw()
+        if new_state != player_state or new_direction != player_direction:
+            player_state = new_state
+            player_direction = new_direction
+            player_frame_index = 0
+            player_timer = 0.0
 
-    title = title_font.render("The Forgotten Bloom", True, (255, 255, 255))
-    screen.blit(title, (left_x, start_y - 300))
+        frames = player_frames[(player_state, player_direction)]
 
-    for btn in buttons:
-        btn.draw()
+        player_timer += dt
+        while player_timer >= ANIM_SPEED:
+            player_timer -= ANIM_SPEED
+            player_frame_index = (player_frame_index + 1) % len(frames)
 
-    pygame.display.flip()
-    clock.tick(60)
+        player_flip = (player_direction == "right")
 
-pygame.quit()
-sys.exit()
+        if attack_cooldown_timer > 0:
+            attack_cooldown_timer -= dt
+
+        if attack_active:
+            attack_timer -= dt
+            if attack_timer <= 0:
+                attack_active = False
+
+        center_y = player_y - PLAYER_FRAME_HEIGHT / 2
+
+        camera_x = player_x - WIDTH / 2
+        camera_y = center_y - HEIGHT / 2
+
+        camera_x = max(0, min(camera_x, MAP_WIDTH * TILE_SIZE - WIDTH))
+        camera_y = max(0, min(camera_y, MAP_HEIGHT * TILE_SIZE - HEIGHT))
+
+        mob_manager.update(dt, player_x, player_y)
+        combat_manager.update(dt, player_x, player_y)
+
+        screen.fill((30, 80, 120))
+
+        draw_world()
+        mob_manager.draw(screen, camera_x, camera_y)
+        combat_manager.draw(screen, camera_x, camera_y)
+
+        draw_player()
+        draw_attack()
+        mob_manager.draw_player_health(screen)
+
+        pygame.display.flip()
+
+    log("=== run_game end ===")
+    pygame.quit()
+
+
+if __name__ == "__main__":
+    run_game()
