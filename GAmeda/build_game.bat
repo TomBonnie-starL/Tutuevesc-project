@@ -1,23 +1,14 @@
 @echo off
-chcp 65001 > nul
 cd /d "%~dp0"
 
-echo ==========================
-echo   ALCONAUTIA.EXE
-echo ==========================
-echo.
+echo Building Alconautia.exe...
 
 py -3 -m pip install --upgrade pip
 py -3 -m pip install pygame noise pyinstaller
 
 echo.
-echo Сборка exe...
-
-py -3 -m PyInstaller ^
-  --noconfirm ^
-  --onefile ^
-  --windowed ^
-  --name Alconautia ^
+echo Building exe...
+py -3 -m PyInstaller --noconfirm --onefile --windowed --name Alconautia ^
   --add-data "Chicken_Idle;Chicken_Idle" ^
   --add-data "Chicken_Walk;Chicken_Walk" ^
   --add-data "Eduard;Eduard" ^
@@ -28,5 +19,5 @@ py -3 -m PyInstaller ^
   main.py
 
 echo.
-echo Готово. Файл: dist\Alconautia.exe
+echo Done. File: dist\Alconautia.exe
 pause
