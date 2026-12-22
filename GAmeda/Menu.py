@@ -27,6 +27,12 @@ screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
 WIDTH, HEIGHT = screen.get_size()
 pygame.display.set_caption("Alconautia")
 
+try:
+    icon_surf = pygame.image.load(resource_path("Icon/iconomic.ico"))
+    pygame.display.set_icon(icon_surf)
+except Exception:
+    pass
+
 background = pygame.image.load(resource_path("images/background.png"))
 background = pygame.transform.scale(background, (WIDTH, HEIGHT))
 
