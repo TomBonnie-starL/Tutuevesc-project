@@ -341,6 +341,25 @@ def run_game():
     camera_x = 0
     camera_y = 0
 
+
+    # =======================
+    # Загрузка деревьев
+    # =======================
+
+    TREE_DIR = PATH(__file__).parent / "textures"
+
+    tree_images = []
+
+    for filename in ["tree_1.png", "tree_2.png", "tree_3.png"]:
+        path = TREE_DIR / filename
+
+        image = pygame.image.load(str(path)).convert_alpha()
+
+        tree_images.append(image)
+
+
+
+
     # =======================
     # ПРОВЕРКА ВОДЫ (ЗАПРЕТ ВХОДА)
     # =======================
@@ -355,6 +374,10 @@ def run_game():
     # =======================
     # ОТРИСОВКА
     # =======================
+
+
+
+
 
     def draw_world():
         start_x = max(0, int(camera_x // TILE_SIZE))
@@ -522,6 +545,25 @@ def run_game():
         screen.fill((30, 80, 120))
 
         draw_world()
+
+        # =======================
+        # отрисовка деревьев
+        # =======================
+
+        def draw_trees():
+
+            for tree in trees:
+                image = tree["image"]
+
+                screen_x = int(tree["x"] - camera_x)
+                screen_y = int(tree["y"] - camera_y)
+
+                rect = image.get_rect(
+                    midbottom=(screen_x, screen_y)
+                )
+
+                screen.blit(image, rect)
+
         mob_manager.draw(screen, camera_x, camera_y)
         combat_manager.draw(screen, camera_x, camera_y)
 
@@ -533,6 +575,64 @@ def run_game():
 
     log("=== run_game end ===")
     pygame.quit()
+
+# ура Деревья
+
+
+
+
+    # =======================
+    # Д генерация деревьев
+    # =======================
+
+tree_rng = random.Random(WORLD_SEED)
+
+trees = []
+
+TREE_CHANCE = 0.045
+TREE_MIN_DISTANCE = TILE_SIZE * 2
+
+for y in range(MAP_HEIGHT):
+    for x in range(MAP_WIDTH):
+
+        # расти на земле
+        if world[y][x] != "grass":
+            continue
+
+        # шанс рождения
+        if tree_rng.random() > TREE_CHANCE:
+            continue
+
+        tree_x = x * TILE_SIZE + TILE_SIZE // 2
+        tree_y = y * TILE_SIZE + TILE_SIZE // 2
+
+        # и росстояние между ними
+        too_close = False
+
+        for tree in trees:
+            distance = math.hypot(
+                tree["x"] - tree_x,
+                tree["y"] - tree_y
+            )
+
+            if distance < TREE_MIN_DISTANCE:
+                too_close = True
+                break
+
+            if too_close:
+                continue
+
+            tree_image = tree_rng.choice(tree_images)
+
+            trees.append({
+                "x": tree_x,
+                "y": tree_y,
+                "image": tree_image
+            })
+
+
+
+
 
 
 if __name__ == "__main__":
