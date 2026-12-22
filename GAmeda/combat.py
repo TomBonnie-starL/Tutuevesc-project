@@ -1,6 +1,8 @@
 # Боевая система: атаки игрока, выстрелы мобов и попадания.
 
 import math
+import os
+import sys
 from pathlib import Path
 
 import pygame
@@ -27,9 +29,16 @@ TEXTURE_PATHS = {
 }
 
 
+def _resource_base():
+    try:
+        return Path(sys._MEIPASS)
+    except AttributeError:
+        return Path(__file__).parent
+
+
 def _load_assets(paths, sound=False):
     assets = {}
-    base = Path(__file__).parent
+    base = _resource_base()
     for name, relative_path in paths.items():
         if not relative_path:
             assets[name] = None
@@ -79,7 +88,7 @@ class CombatManager:
             sound.play()
 
     def player_attack(self, screen_pos, camera_x, camera_y, player_x, player_y):
-    # Атака по мобу под курсором в пределах 1.5 блоков.
+        # Атака по мобу под курсором в пределах 1.5 блоков.
         wx = screen_pos[0] + camera_x
         wy = screen_pos[1] + camera_y
         target = None
@@ -104,7 +113,7 @@ class CombatManager:
         self.projectiles.append(Projectile(mob.x, mob.y, dx, dy, HOSTILE_DAMAGE))
 
     def update(self, dt, player_x, player_y):
-    # Враждебные мобы стреляют по текущей позиции игрока; снаряд дальше летит прямо.
+        # Враждебные мобы стреляют по текущей позиции игрока; снаряд дальше летит прямо.
         alive_ids = set()
         for mob in self.mob_manager.mobs:
             if mob.mob_type != "hostile" or not mob.alive:
