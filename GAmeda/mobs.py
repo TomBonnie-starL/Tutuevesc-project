@@ -21,7 +21,6 @@ MAX_MOBS = 8                       # Максимальное количеств
 SPAWN_INTERVAL = 5.0               # Проверка появления каждые 5 секунд
 
 HOSTILE_DETECT_RADIUS = 7 * TILE_SIZE
-HOSTILE_ATTACK_RADIUS = 0.85 * TILE_SIZE
 PLAYER_ATTACK_RADIUS = 1.5 * TILE_SIZE
 
 PLAYER_MAX_HEALTH = 100
@@ -30,7 +29,6 @@ PLAYER_DAMAGE = 10
 HOSTILE_MAX_HEALTH = 60
 PEACEFUL_MAX_HEALTH = 30
 HOSTILE_DAMAGE = 8
-HOSTILE_ATTACK_COOLDOWN = 1.0
 
 MOB_SIZE = 24                     # Размер коллизионной области моба
 
@@ -148,7 +146,6 @@ class Mob:
         self.health_component = Health(max_health)
 
         # Таймер атаки и случайного перемещения
-        self.attack_timer = 0.0
         self.wander_timer = 0.0
         self.ambient_timer = random.uniform(3.0, 8.0)
 
@@ -268,7 +265,6 @@ class Mob:
         if not self.alive:
             return
 
-        self.attack_timer = max(0.0, self.attack_timer - dt)
         self.ambient_timer -= dt
 
         # Периодический обычный звук моба.
@@ -290,13 +286,8 @@ class Mob:
                 dx = player_x - self.x
                 dy = player_y - self.y
 
-                if distance > HOSTILE_ATTACK_RADIUS:
-                    self.move(dx, dy, dt, manager)
-
-                # Игрок достаточно близко — наносим урон с перезарядкой.
-                elif self.attack_timer <= 0:
-                    manager.damage_player(HOSTILE_DAMAGE)
-                    self.attack_timer = HOSTILE_ATTACK_COOLDOWN
+                # Моб сближается с игроком; стрельбой занимается combat.py.
+                self.move(dx, dy, dt, manager)
 
             else:
                 # Игрок далеко: моб спокойно бродит.
@@ -495,61 +486,6 @@ class MobManager:
 
         # Убираем погибших мобов.
         self.mobs = [mob for mob in self.mobs if mob.alive]
-
-    # --------------------------------------------------------
-    # АТАКА ИГРОКА
-    # --------------------------------------------------------
-
-    def player_attack(self, screen_pos, camera_x, camera_y,
-                      player_x, player_y):
-        """
-        Вызывается при ЛКМ.
-        screen_pos — позиция мыши на экране.
-        Камера переводит её в мировые координаты.
-        Игрок может атаковать моба в радиусе 1.5 блоков.
-        """
-        mouse_world_x = screen_pos[0] + camera_x
-        mouse_world_y = screen_pos[1] + camera_y
-
-        # Ищем ближайшего моба под курсором, но только в радиусе удара.
-        target = None
-        best_distance = float("inf")
-
-        for mob in self.mobs:
-            if not mob.alive:
-                continue
-
-            player_distance = mob.get_distance(player_x, player_y)
-            mouse_distance = mob.get_distance(
-                mouse_world_x, mouse_world_y
-            )
-
-            if (player_distance <= PLAYER_ATTACK_RADIUS
-                    and mouse_distance <= TILE_SIZE * 0.8
-                    and mouse_distance < best_distance):
-                target = mob
-                best_distance = mouse_distance
-
-        if target is None:
-            return False
-
-        target.health_component.take_damage(PLAYER_DAMAGE)
-        manager_sound = (
-            "hostile_hit" if target.mob_type == "hostile"
-            else "peaceful_hit"
-        )
-        self.play_sound(manager_sound)
-
-        print(
-            f"Игрок нанёс мобу {PLAYER_DAMAGE} урона. "
-            f"HP моба: {max(0, target.health)}"
-        )
-
-        if target.health <= 0:
-            target.alive = False
-            print("Моб побеждён!")
-
-        return True
 
     # --------------------------------------------------------
     # ОТРИСОВКА МОБОВ И ПОЛОСОК ЗДОРОВЬЯ
