@@ -1,4 +1,5 @@
-"""Боевая система: атаки игрока, выстрелы мобов и попадания."""
+# Боевая система: атаки игрока, выстрелы мобов и попадания.
+
 import math
 from pathlib import Path
 
@@ -16,14 +17,13 @@ PROJECTILE_RADIUS = 7         # Размер снаряда
 PROJECTILE_LIFETIME = 3.0     # Максимальное время жизни снаряда
 PLAYER_HIT_RADIUS = 18        # Радиус проверки попадания в игрока
 
-# Укажи пути относительно папки, где лежит combat.py.
 SOUND_PATHS = {
-    "player_attack": None,   # Например: "sounds/combat/player_attack.wav"
-    "projectile_hit": None,  # Например: "sounds/combat/projectile_hit.wav"
+    "player_attack": "Slava damage and sound/Slava_dam_sound.mp3",
+    "projectile_hit": None,
 }
 
 TEXTURE_PATHS = {
-    "hostile_projectile": None,  # Например: "textures/projectiles/hostile.png"
+    "hostile_projectile": None,
 }
 
 
@@ -66,7 +66,6 @@ class Projectile:
 
 
 class CombatManager:
-    """Создаётся один раз после MobManager и обновляется каждый кадр."""
     def __init__(self, mob_manager):
         self.mob_manager = mob_manager
         self.projectiles = []
@@ -80,7 +79,7 @@ class CombatManager:
             sound.play()
 
     def player_attack(self, screen_pos, camera_x, camera_y, player_x, player_y):
-        """Атака по мобу под курсором в пределах 1.5 блоков."""
+    # Атака по мобу под курсором в пределах 1.5 блоков.
         wx = screen_pos[0] + camera_x
         wy = screen_pos[1] + camera_y
         target = None
@@ -105,7 +104,7 @@ class CombatManager:
         self.projectiles.append(Projectile(mob.x, mob.y, dx, dy, HOSTILE_DAMAGE))
 
     def update(self, dt, player_x, player_y):
-        """Враждебные мобы стреляют по текущей позиции игрока; снаряд дальше летит прямо."""
+    # Враждебные мобы стреляют по текущей позиции игрока; снаряд дальше летит прямо.
         alive_ids = set()
         for mob in self.mob_manager.mobs:
             if mob.mob_type != "hostile" or not mob.alive:
