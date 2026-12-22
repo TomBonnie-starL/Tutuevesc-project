@@ -13,6 +13,7 @@ pygame.init()
 # -------------- ПУТИ К РЕСУРСАМ ---------------
 
 def resource_path(relative_path):
+    """Возвращает абсолютный путь к ресурсу, работает и в .exe, и при запуске .py"""
     try:
         base_path = sys._MEIPASS
     except AttributeError:
@@ -134,7 +135,7 @@ buttons = [btn_play, btn_settings, btn_exit, btn_authors]
 running = True
 clock = pygame.time.Clock()
 
-title_font = pygame.font.SysFont("Arial", 64, bold=True)
+title_font = pygame.font.SysFont("Arial", 96, bold=True)
 
 while running:
 
@@ -198,7 +199,8 @@ while running:
         sp.draw()
 
     title = title_font.render("Alconautia", True, (255, 255, 255))
-    screen.blit(title, (left_x, start_y - 300))
+    title_rect = title.get_rect(center=(WIDTH // 2, start_y - 260))
+    screen.blit(title, title_rect)
 
     for btn in buttons:
         btn.draw()
