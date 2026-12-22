@@ -6,7 +6,15 @@ echo Building Alconautia.exe
 py -3 -m pip install --upgrade pip
 py -3 -m pip install pygame noise pyinstaller
 
-py -3 -m PyInstaller --noconfirm --onefile --windowed --name Alconautia ^
+if exist build rmdir /s /q build
+if exist Alconautia.spec del /q Alconautia.spec
+if exist __pycache__ rmdir /s /q __pycache__
+
+py -3 -m PyInstaller --noconfirm --onefile --windowed ^
+  --name Alconautia ^
+  --distpath "." ^
+  --workpath "build" ^
+  --specpath "." ^
   --add-data "Chicken_Idle;Chicken_Idle" ^
   --add-data "Chicken_Walk;Chicken_Walk" ^
   --add-data "Eduard;Eduard" ^
@@ -19,5 +27,5 @@ py -3 -m PyInstaller --noconfirm --onefile --windowed --name Alconautia ^
   Menu.py
 
 echo.
-echo Done. File: Alconautia.exe
+echo Done. File: GAmeda\Alconautia.exe
 pause
