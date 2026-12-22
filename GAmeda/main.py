@@ -18,9 +18,48 @@ def resource_path(relative_path):
     return os.path.join(base_path, relative_path)
 
 
-def simple_noise(x, y, seed):
-    n = math.sin(x * 12.9898 + y * 78.233 + seed) * 43758.5453
-    return (n - math.floor(n)) * 2 - 1
+def _hash2(ix, iy, seed):
+    n = math.sin(ix * 127.1 + iy * 311.7 + seed * 74.7) * 43758.5453
+    return n - math.floor(n)
+
+
+def _smooth(t):
+    return t * t * (3 - 2 * t)
+
+
+def value_noise(x, y, seed):
+    ix = math.floor(x)
+    iy = math.floor(y)
+    fx = x - ix
+    fy = y - iy
+
+    v00 = _hash2(ix, iy, seed)
+    v10 = _hash2(ix + 1, iy, seed)
+    v01 = _hash2(ix, iy + 1, seed)
+    v11 = _hash2(ix + 1, iy + 1, seed)
+
+    ux = _smooth(fx)
+    uy = _smooth(fy)
+
+    vx0 = v00 * (1 - ux) + v10 * ux
+    vx1 = v01 * (1 - ux) + v11 * ux
+
+    return vx0 * (1 - uy) + vx1 * uy
+
+
+def fbm(x, y, seed, octaves=4, persistence=0.5, lacunarity=2.0):
+    total = 0.0
+    amplitude = 1.0
+    frequency = 1.0
+    max_value = 0.0
+
+    for _ in range(octaves):
+        total += value_noise(x * frequency, y * frequency, seed) * amplitude
+        max_value += amplitude
+        amplitude *= persistence
+        frequency *= lacunarity
+
+    return total / max_value
 
 
 def run_game():
@@ -41,14 +80,9 @@ def run_game():
     log("=== run_game start ===")
 
     pygame.init()
-    log("pygame.init ok")
-
     pygame.display.init()
-    log("display.init ok")
-
     if not pygame.mixer.get_init():
         pygame.mixer.init()
-    log("mixer.init ok")
 
     FPS = 60
     MAP_WIDTH = 500
@@ -80,52 +114,70 @@ def run_game():
     }
     log("textures loaded")
 
+    # =======================
+    # ГЕНЕРАЦИЯ ОСТРОВА
+    # =======================
+
     WORLD_SEED = random.randint(0, 1000000)
-    TERRAIN_SCALE = 85.0
-    MOISTURE_SCALE = 55.0
 
-    # 1. Высота через сглаженный шум
-    elevation_map = []
+    ISLAND_SCALE = 55.0
+    BIOME_SCALE = 30.0
+
+    cx = MAP_WIDTH / 2
+    cy = MAP_HEIGHT / 2
+    max_dist = min(MAP_WIDTH, MAP_HEIGHT) / 2
+
+    world = [["water"] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
+
+    elevation_map = [[0.0] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
+    moisture_map = [[0.0] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
+
     for y in range(MAP_HEIGHT):
-        row = []
         for x in range(MAP_WIDTH):
-            e = (
-                simple_noise(x / TERRAIN_SCALE, y / TERRAIN_SCALE, WORLD_SEED) * 0.65
-                + simple_noise(x / (TERRAIN_SCALE * 0.5), y / (TERRAIN_SCALE * 0.5), WORLD_SEED + 50) * 0.35
-            )
-            row.append(e)
-        elevation_map.append(row)
+            dx = (x - cx) / max_dist
+            dy = (y - cy) / max_dist
+            dist = math.sqrt(dx * dx + dy * dy)
 
-    WATER_LEVEL = -0.22
-    SAND_LEVEL = -0.14
+            n = fbm(x / ISLAND_SCALE, y / ISLAND_SCALE, WORLD_SEED, octaves=4)
+            e = n * 1.15 - dist * 0.85
+            elevation_map[y][x] = e
 
-    world = [["grass"] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
+            m = fbm(x / BIOME_SCALE, y / BIOME_SCALE, WORLD_SEED + 100, octaves=3)
+            moisture_map[y][x] = m
+
+    WATER_LEVEL = 0.18
+    SAND_LEVEL = 0.26
+    STONE_LEVEL = 0.72
 
     for y in range(MAP_HEIGHT):
         for x in range(MAP_WIDTH):
             e = elevation_map[y][x]
+            m = moisture_map[y][x]
 
             if e < WATER_LEVEL:
                 world[y][x] = "water"
             elif e < SAND_LEVEL:
                 world[y][x] = "sand"
+            elif m > STONE_LEVEL:
+                world[y][x] = "stone"
+            else:
+                world[y][x] = "grass"
 
-    # 2. Песок только рядом с водой
     for y in range(MAP_HEIGHT):
         for x in range(MAP_WIDTH):
             if world[y][x] != "sand":
                 continue
-            has_water_near = False
+            has_water = False
             for dy in (-1, 0, 1):
                 for dx in (-1, 0, 1):
                     nx, ny = x + dx, y + dy
                     if 0 <= nx < MAP_WIDTH and 0 <= ny < MAP_HEIGHT:
                         if world[ny][nx] == "water":
-                            has_water_near = True
+                            has_water = True
                             break
-                if has_water_near:
+                if has_water:
                     break
-            if not has_water_near:
+            if not has_water:
                 world[y][x] = "grass"
 
     log("world generated")
@@ -133,6 +185,10 @@ def run_game():
     mob_manager = MobManager(world)
     combat_manager = CombatManager(mob_manager)
     log("mobs + combat created")
+
+    # =======================
+    # АНИМАЦИИ ИГРОКА
+    # =======================
 
     BASE_DIR = Path(resource_path("."))
 
@@ -212,14 +268,40 @@ def run_game():
     PLAYER_FRAME_WIDTH = CANVAS_W
     log("player frames loaded")
 
-    player_x = 20 * TILE_SIZE
-    player_y = 20 * TILE_SIZE
+    # =======================
+    # ИГРОК
+    # =======================
+
+    player_x = cx * TILE_SIZE
+    player_y = cy * TILE_SIZE
+
+    if world[int(cy)][int(cx)] == "water":
+        for r in range(1, 100):
+            found = False
+            for dy in range(-r, r + 1):
+                for dx in range(-r, r + 1):
+                    nx = int(cx) + dx
+                    ny = int(cy) + dy
+                    if 0 <= nx < MAP_WIDTH and 0 <= ny < MAP_HEIGHT:
+                        if world[ny][nx] != "water":
+                            player_x = nx * TILE_SIZE
+                            player_y = ny * TILE_SIZE
+                            found = True
+                            break
+                if found:
+                    break
+            if found:
+                break
 
     player_state = "idle"
     player_direction = "down"
     player_frame_index = 0
     player_timer = 0.0
     player_flip = False
+
+    # =======================
+    # УДАР СЛАВЫ
+    # =======================
 
     DAMAGE_DIR = BASE_DIR / "Slava damage and sound"
     DAMAGE_SOUND_PATH = DAMAGE_DIR / "Slava_dam_sound.mp3"
@@ -259,6 +341,21 @@ def run_game():
     camera_x = 0
     camera_y = 0
 
+    # =======================
+    # ПРОВЕРКА ВОДЫ
+    # =======================
+
+    def is_player_in_water(px, py):
+        tile_x = int(px // TILE_SIZE)
+        tile_y = int(py // TILE_SIZE)
+        if 0 <= tile_x < MAP_WIDTH and 0 <= tile_y < MAP_HEIGHT:
+            return world[tile_y][tile_x] == "water"
+        return False
+
+    # =======================
+    # ОТРИСОВКА
+    # =======================
+
     def draw_world():
         start_x = max(0, int(camera_x // TILE_SIZE))
         start_y = max(0, int(camera_y // TILE_SIZE))
@@ -286,7 +383,24 @@ def run_game():
         screen_x = int(player_x - camera_x - PLAYER_FRAME_WIDTH // 2)
         screen_y = int(player_y - camera_y - PLAYER_FRAME_HEIGHT)
 
+        in_water = is_player_in_water(player_x, player_y)
+
+        # В воде Слава слегка погружается (сдвиг вниз)
+        if in_water:
+            sink_offset = int(PLAYER_FRAME_HEIGHT * 0.18)
+            screen_y += sink_offset
+
         screen.blit(img, (screen_x, screen_y))
+
+        # Полупрозрачная синяя полоса поверх ног, чтобы усилить эффект воды
+        if in_water:
+            mask_h = int(PLAYER_FRAME_HEIGHT * 0.22)
+            water_mask = pygame.Surface((PLAYER_FRAME_WIDTH, mask_h), pygame.SRCALPHA)
+            water_mask.fill((40, 140, 220, 110))
+            screen.blit(
+                water_mask,
+                (screen_x, screen_y + PLAYER_FRAME_HEIGHT - mask_h)
+            )
 
     def draw_attack():
         if not attack_active or damage_image is None:
@@ -363,8 +477,10 @@ def run_game():
             dx /= math.sqrt(2)
             dy /= math.sqrt(2)
 
-        player_x += dx * PLAYER_SPEED * dt
-        player_y += dy * PLAYER_SPEED * dt
+        # В воде скорость ниже
+        speed_mult = 0.6 if is_player_in_water(player_x, player_y) else 1.0
+        player_x += dx * PLAYER_SPEED * speed_mult * dt
+        player_y += dy * PLAYER_SPEED * speed_mult * dt
 
         player_x = max(0, min(player_x, MAP_WIDTH * TILE_SIZE))
         player_y = max(0, min(player_y, MAP_HEIGHT * TILE_SIZE))
