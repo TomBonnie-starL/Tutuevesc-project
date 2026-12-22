@@ -199,7 +199,7 @@ while running:
         sp.draw()
 
     title = title_font.render("Alconautia", True, (255, 255, 255))
-    screen.blit(title, (left_x, start_y - 190))
+    screen.blit(title, (left_x, start_y - 240))
 
     for btn in buttons:
         btn.draw()
