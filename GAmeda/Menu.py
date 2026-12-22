@@ -12,7 +12,7 @@ pygame.init()
 # Создаём окно
 screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)  # Полноэкранный режим
 WIDTH, HEIGHT = screen.get_size()
-pygame.display.set_caption("The Forgotten Bloom")  # Заголовок окна
+pygame.display.set_caption("ALCONAUTIA")  # Заголовок окна
 
 # Загружаем фон
 background = pygame.image.load("images/background.png")
@@ -203,7 +203,7 @@ while running:
         sp.draw()
 
     # Рисуем название игры
-    title = title_font.render("The Forgotten Bloom", True, (255, 255, 255))
+    title = title_font.render("ALCONAUTIA", True, (255, 255, 255))
     screen.blit(title, (left_x, start_y - 300))
 
     # Рисуем кнопки
