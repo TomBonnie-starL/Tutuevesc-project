@@ -12,8 +12,6 @@ echo Запуск Франкенштейна...
 
 py -3 Menu.py
 
-if errorlevel 1 (
-	echo.
-	echo Он уменрло 
-	pause
-)
+echo.
+echo Меню закрыто.
+pause
