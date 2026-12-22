@@ -7,6 +7,7 @@ py -3 -m pip install --upgrade pip
 py -3 -m pip install pygame noise pyinstaller
 
 if exist build rmdir /s /q build
+if exist dist rmdir /s /q dist
 if exist Alconautia.spec del /q Alconautia.spec
 if exist __pycache__ rmdir /s /q __pycache__
 
