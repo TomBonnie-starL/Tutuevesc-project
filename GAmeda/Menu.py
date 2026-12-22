@@ -135,7 +135,7 @@ buttons = [btn_play, btn_settings, btn_exit, btn_authors]
 running = True
 clock = pygame.time.Clock()
 
-title_font = pygame.font.SysFont("Arial", 96, bold=True)
+title_font = pygame.font.SysFont("Arial", 88, bold=True)
 
 while running:
 
@@ -199,8 +199,7 @@ while running:
         sp.draw()
 
     title = title_font.render("Alconautia", True, (255, 255, 255))
-    title_rect = title.get_rect(center=(WIDTH // 2, start_y - 260))
-    screen.blit(title, title_rect)
+    screen.blit(title, (left_x, start_y - 190))
 
     for btn in buttons:
         btn.draw()
