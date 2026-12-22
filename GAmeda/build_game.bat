@@ -16,6 +16,8 @@ py -3 -m PyInstaller --noconfirm --onefile --console ^
   --distpath "." ^
   --workpath "build" ^
   --specpath "." ^
+  --hidden-import noise ^
+  --collect-all noise ^
   --add-data "Chicken_Idle;Chicken_Idle" ^
   --add-data "Chicken_Walk;Chicken_Walk" ^
   --add-data "Eduard;Eduard" ^
