@@ -13,5 +13,5 @@ echo Запуск Франкенштейна...
 py -3 Menu.py
 
 echo.
-echo Меню закрыто.
+echo Оно умерло.
 pause
