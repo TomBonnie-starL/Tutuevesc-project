@@ -22,6 +22,9 @@ def resource_path(relative_path):
 
 def run_game():
     pygame.init()
+    pygame.display.init()
+    if not pygame.mixer.get_init():
+        pygame.mixer.init()
 
     # окно
     FPS = 60
