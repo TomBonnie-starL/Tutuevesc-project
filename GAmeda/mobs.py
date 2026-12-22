@@ -52,7 +52,7 @@ SOUND_PATHS = {
 # ТЕКСТУРЫ МОБОВ
 # ============================================================
 
-TEXTURE_DIR = Path(__file__).parent
+TEXTURE_DIR = Path(resource_path("."))
 
 MOB_ANIM_FOLDERS = {
     "hostile": {
