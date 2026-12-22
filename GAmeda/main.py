@@ -385,21 +385,35 @@ def run_game():
 
         in_water = is_player_in_water(player_x, player_y)
 
-        # В воде Слава слегка погружается (сдвиг вниз)
         if in_water:
             sink_offset = int(PLAYER_FRAME_HEIGHT * 0.18)
             screen_y += sink_offset
 
         screen.blit(img, (screen_x, screen_y))
 
-        # Полупрозрачная синяя полоса поверх ног, чтобы усилить эффект воды
+        # Поверх ног рисуем текстуру воды (обрезанный тайл)
         if in_water:
-            mask_h = int(PLAYER_FRAME_HEIGHT * 0.22)
-            water_mask = pygame.Surface((PLAYER_FRAME_WIDTH, mask_h), pygame.SRCALPHA)
-            water_mask.fill((40, 140, 220, 110))
+            water_tile = textures["water"]
+            visible_leg_h = int(PLAYER_FRAME_HEIGHT * 0.22)
+
+            # Берём нижнюю часть тайла воды по высоте visible_leg_h
+            water_src = pygame.Rect(
+                0,
+                water_tile.get_height() - visible_leg_h,
+                water_tile.get_width(),
+                visible_leg_h
+            )
+            water_part = water_tile.subsurface(water_src)
+
+            # Масштабируем по ширине спрайта
+            water_part = pygame.transform.scale(
+                water_part,
+                (PLAYER_FRAME_WIDTH, visible_leg_h)
+            )
+
             screen.blit(
-                water_mask,
-                (screen_x, screen_y + PLAYER_FRAME_HEIGHT - mask_h)
+                water_part,
+                (screen_x, screen_y + PLAYER_FRAME_HEIGHT - visible_leg_h)
             )
 
     def draw_attack():
@@ -477,7 +491,6 @@ def run_game():
             dx /= math.sqrt(2)
             dy /= math.sqrt(2)
 
-        # В воде скорость ниже
         speed_mult = 0.6 if is_player_in_water(player_x, player_y) else 1.0
         player_x += dx * PLAYER_SPEED * speed_mult * dt
         player_y += dy * PLAYER_SPEED * speed_mult * dt
