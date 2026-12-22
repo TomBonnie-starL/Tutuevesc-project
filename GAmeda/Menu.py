@@ -22,48 +22,40 @@ def resource_path(relative_path):
 
 # -------------- МЕНЮ ---------------
 
-# Создаём окно
-screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)  # Полноэкранный режим
+screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
 WIDTH, HEIGHT = screen.get_size()
-pygame.display.set_caption("The Forgotten Bloom")  # Заголовок окна
+pygame.display.set_caption("The Forgotten Bloom")
 
-# Загружаем фон
 background = pygame.image.load(resource_path("images/background.png"))
-background = pygame.transform.scale(background, (WIDTH, HEIGHT))  # Растягиваем под экран
+background = pygame.transform.scale(background, (WIDTH, HEIGHT))
 
-# Загружаем и запускаем музыку
 pygame.mixer.init()
 pygame.mixer.music.load(resource_path("sounds/menu_music.mp3"))
-pygame.mixer.music.set_volume(0.3)  # Громкость
-pygame.mixer.music.play(-1)  # играем по кругу
+pygame.mixer.music.set_volume(0.3)
+pygame.mixer.music.play(-1)
 
-# Загружаем звук нажатия кнопки
 button_click_sound = pygame.mixer.Sound(resource_path("sounds/button_click.mp3"))
 button_click_sound.set_volume(1.6)
 
 
-# Класс кнопки
 class Button:
     def __init__(self, x, y, w, h, text, size=36):
-        self.rect = pygame.Rect(x, y, w, h)  # Прямоугольные кнопки
+        self.rect = pygame.Rect(x, y, w, h)
         self.text = text
         self.font = pygame.font.SysFont("Arial", size)
-        self.timer = 0  # Таймер подсветки после нажатия
+        self.timer = 0
 
-    # Обычный цвет кнопки
     def draw(self):
         color = (200, 200, 200)
 
-        # Подсветка
         if self.rect.collidepoint(pygame.mouse.get_pos()):
             color = (255, 255, 255)
 
-        # Зелёная подсветка
         if self.timer > 0:
             color = (100, 255, 100)
 
-        pygame.draw.rect(screen, color, self.rect, border_radius=12)  # заливка кнопки
-        pygame.draw.rect(screen, (50, 50, 50), self.rect, 2, border_radius=12)  # рамка кнопки
+        pygame.draw.rect(screen, color, self.rect, border_radius=12)
+        pygame.draw.rect(screen, (50, 50, 50), self.rect, 2, border_radius=12)
 
         text = self.font.render(self.text, True, (30, 30, 30))
         text_rect = text.get_rect(center=self.rect.center)
@@ -76,12 +68,11 @@ class Button:
     def click(self, mouse_pos):
         if self.rect.collidepoint(mouse_pos):
             self.timer = 10
-            button_click_sound.play()  # Проигрываем звук нажатия
+            button_click_sound.play()
             return True
         return False
 
 
-# Класс искр (случайные)
 class Sparkle:
     def __init__(self):
         self.x = random.randint(0, WIDTH)
@@ -122,13 +113,11 @@ class Sparkle:
         screen.blit(sparkle, (int(self.x), int(self.y)))
 
 
-# Создаём искры
 sparkles = []
 
 for i in range(150):
     sparkles.append(Sparkle())
 
-# Создаём кнопки
 btn_w = 380
 btn_h = 75
 left_x = 80
@@ -142,7 +131,6 @@ btn_authors = Button(WIDTH - 160, HEIGHT - 60, 130, 40, "Авторы", 20)
 
 buttons = [btn_play, btn_settings, btn_exit, btn_authors]
 
-# Основной цикл
 running = True
 clock = pygame.time.Clock()
 
@@ -152,7 +140,6 @@ while running:
 
     mouse_pos = pygame.mouse.get_pos()
 
-    # Проверяем события
     for event in pygame.event.get():
 
         if event.type == pygame.QUIT:
@@ -174,7 +161,6 @@ while running:
 
                         if btn == btn_play:
                             pygame.mixer.music.stop()
-                            pygame.quit()
 
                             try:
                                 run_game()
@@ -190,29 +176,23 @@ while running:
                         if btn == btn_authors:
                             print("Авторы")
 
-    # Обновляем кнопки
     for btn in buttons:
         btn.update()
 
-    # Рисуем фон
     screen.blit(background, (0, 0))
 
-    # Рисуем искры
     for sp in sparkles:
         sp.update()
         sp.draw()
 
-    # Рисуем название игры
     title = title_font.render("The Forgotten Bloom", True, (255, 255, 255))
     screen.blit(title, (left_x, start_y - 300))
 
-    # Рисуем кнопки
     for btn in buttons:
         btn.draw()
 
     pygame.display.flip()
     clock.tick(60)
 
-# Закрываем программу
 pygame.quit()
 sys.exit()
