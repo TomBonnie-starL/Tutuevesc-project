@@ -460,7 +460,6 @@ def run_game():
             dx /= math.sqrt(2)
             dy /= math.sqrt(2)
 
-        # Движение с проверкой, что игрок не входит в воду
         move_x = dx * PLAYER_SPEED * dt
         move_y = dy * PLAYER_SPEED * dt
 
