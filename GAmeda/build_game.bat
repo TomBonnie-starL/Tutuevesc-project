@@ -11,7 +11,7 @@ if exist dist rmdir /s /q dist
 if exist Alconautia.spec del /q Alconautia.spec
 if exist __pycache__ rmdir /s /q __pycache__
 
-py -3 -m PyInstaller --noconfirm --onefile --windowed ^
+py -3 -m PyInstaller --noconfirm --onefile --console ^
   --name Alconautia ^
   --distpath "." ^
   --workpath "build" ^
