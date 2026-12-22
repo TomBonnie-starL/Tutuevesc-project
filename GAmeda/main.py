@@ -4,7 +4,6 @@ import math
 import re
 import os
 import sys
-import noise
 from pathlib import Path
 
 from mobs import MobManager
@@ -17,6 +16,11 @@ def resource_path(relative_path):
     except AttributeError:
         base_path = os.path.dirname(os.path.abspath(__file__))
     return os.path.join(base_path, relative_path)
+
+
+def simple_noise(x, y, seed):
+    n = math.sin(x * 12.9898 + y * 78.233 + seed) * 43758.5453
+    return (n - math.floor(n)) * 2 - 1
 
 
 def run_game():
@@ -77,42 +81,52 @@ def run_game():
     log("textures loaded")
 
     WORLD_SEED = random.randint(0, 1000000)
-    TERRAIN_SCALE = 55.0
-    MOISTURE_SCALE = 35.0
+    TERRAIN_SCALE = 85.0
+    MOISTURE_SCALE = 55.0
 
-    world = []
-
+    # 1. Высота через сглаженный шум
+    elevation_map = []
     for y in range(MAP_HEIGHT):
         row = []
         for x in range(MAP_WIDTH):
-            elevation = noise.pnoise2(
-                x / MOISTURE_SCALE,
-                y / MOISTURE_SCALE,
-                octaves=4,
-                persistence=0.5,
-                lacunarity=2.0,
-                base=WORLD_SEED
+            e = (
+                simple_noise(x / TERRAIN_SCALE, y / TERRAIN_SCALE, WORLD_SEED) * 0.65
+                + simple_noise(x / (TERRAIN_SCALE * 0.5), y / (TERRAIN_SCALE * 0.5), WORLD_SEED + 50) * 0.35
             )
-            moisture = noise.pnoise2(
-                x / MOISTURE_SCALE,
-                y / MOISTURE_SCALE,
-                octaves=3,
-                persistence=0.5,
-                lacunarity=2.0,
-                base=WORLD_SEED + 100
-            )
+            row.append(e)
+        elevation_map.append(row)
 
-            if elevation < -0.08:
-                tile = "water"
-            elif elevation < 0.0015:
-                tile = "sand"
-            elif moisture < -0.25 and elevation < 0.05:
-                tile = "stone"
-            else:
-                tile = "grass"
+    WATER_LEVEL = -0.22
+    SAND_LEVEL = -0.14
 
-            row.append(tile)
-        world.append(row)
+    world = [["grass"] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
+
+    for y in range(MAP_HEIGHT):
+        for x in range(MAP_WIDTH):
+            e = elevation_map[y][x]
+
+            if e < WATER_LEVEL:
+                world[y][x] = "water"
+            elif e < SAND_LEVEL:
+                world[y][x] = "sand"
+
+    # 2. Песок только рядом с водой
+    for y in range(MAP_HEIGHT):
+        for x in range(MAP_WIDTH):
+            if world[y][x] != "sand":
+                continue
+            has_water_near = False
+            for dy in (-1, 0, 1):
+                for dx in (-1, 0, 1):
+                    nx, ny = x + dx, y + dy
+                    if 0 <= nx < MAP_WIDTH and 0 <= ny < MAP_HEIGHT:
+                        if world[ny][nx] == "water":
+                            has_water_near = True
+                            break
+                if has_water_near:
+                    break
+            if not has_water_near:
+                world[y][x] = "grass"
 
     log("world generated")
 
