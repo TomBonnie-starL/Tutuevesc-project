@@ -163,13 +163,20 @@ while running:
                         if btn == btn_play:
                             pygame.mixer.music.stop()
 
+                            if getattr(sys, "frozen", False):
+                                log_dir = Path(sys.executable).parent
+                            else:
+                                log_dir = Path(__file__).parent
+
+                            log_file = log_dir / "error.log"
+
                             try:
                                 run_game()
-                            except Exception:
+                            except BaseException:
                                 error_text = traceback.format_exc()
                                 print(error_text)
                                 try:
-                                    with open(resource_path("error.log"), "w", encoding="utf-8") as f:
+                                    with open(log_file, "w", encoding="utf-8") as f:
                                         f.write(error_text)
                                 except Exception:
                                     pass
