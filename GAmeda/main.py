@@ -345,29 +345,52 @@ def run_game():
     # Загрузка деревьев
     # =======================
 
-    TREE_DIR = Path(__file__).parent / "textures"
+    TREE_DIR = Path(__file__).parent / "textures dereva i drygie"
+    if not TREE_DIR.exists():
+        TREE_DIR = Path(resource_path("textures dereva i drygie"))
 
-    # Деревья должны быть БОЛЬШЕ игрока (игрок ~5 тайлов в высоту)
-    TREE_TARGET_HEIGHT = int(TILE_SIZE * 7)   # выше игрока
-    TREE_COLLISION_RADIUS = TILE_SIZE * 0.55  # радиус ствола для коллизии
+    TREE_TARGET_HEIGHT = int(TILE_SIZE * 7)      # выше игрока (игрок ~5 тайлов)
+    TREE_COLLISION_RADIUS = TILE_SIZE * 0.55     # радиус ствола
 
     tree_images = []
 
-    for filename in ["tree_1.png", "tree_2.png", "tree_3.png"]:
+    for filename in ["trees_1.png", "trees_2.png", "trees_3.png"]:
         path = TREE_DIR / filename
-        image = pygame.image.load(str(path)).convert_alpha()
 
-        # Масштабируем дерево под TREE_TARGET_HEIGHT
-        w, h = image.get_size()
-        scale = TREE_TARGET_HEIGHT / h
-        new_w = max(1, int(w * scale))
-        new_h = max(1, int(h * scale))
-        image = pygame.transform.scale(image, (new_w, new_h))
+        if not path.exists():
+            print(f"[trees] Нет файла: {path}")
+            continue
 
-        tree_images.append(image)
+        try:
+            image = pygame.image.load(str(path)).convert_alpha()
+
+            w, h = image.get_size()
+            scale = TREE_TARGET_HEIGHT / h
+            new_w = max(1, int(w * scale))
+            new_h = max(1, int(h * scale))
+            image = pygame.transform.scale(image, (new_w, new_h))
+
+            tree_images.append(image)
+        except pygame.error as e:
+            print(f"[trees] Не удалось загрузить {path}: {e}")
+
+    if not tree_images:
+        print("[trees] Спрайты деревьев не найдены — используется заглушка")
+        placeholder = pygame.Surface(
+            (TILE_SIZE * 2, TREE_TARGET_HEIGHT), pygame.SRCALPHA
+        )
+        pygame.draw.rect(
+            placeholder, (80, 160, 80),
+            (TILE_SIZE // 2, 0, TILE_SIZE, TREE_TARGET_HEIGHT - TILE_SIZE * 2)
+        )
+        pygame.draw.rect(
+            placeholder, (110, 70, 40),
+            (TILE_SIZE - 8, TREE_TARGET_HEIGHT - TILE_SIZE * 2, 16, TILE_SIZE * 2)
+        )
+        tree_images.append(placeholder)
 
     # =======================
-    # ГЕНЕРАЦИЯ ДЕРЕВЬЕВ (после загрузки текстур!)
+    # ГЕНЕРАЦИЯ ДЕРЕВЬЕВ
     # =======================
 
     tree_rng = random.Random(WORLD_SEED)
@@ -379,18 +402,15 @@ def run_game():
 
     for y in range(MAP_HEIGHT):
         for x in range(MAP_WIDTH):
-            # расти только на земле
             if world[y][x] != "grass":
                 continue
 
-            # шанс рождения
             if tree_rng.random() > TREE_CHANCE:
                 continue
 
             tree_x = x * TILE_SIZE + TILE_SIZE // 2
             tree_y = y * TILE_SIZE + TILE_SIZE // 2
 
-            # проверка расстояния между деревьями
             too_close = False
             for tree in trees:
                 distance = math.hypot(
@@ -422,7 +442,6 @@ def run_game():
     PLAYER_COLLISION_RADIUS = TILE_SIZE * 0.35
 
     def is_walkable_player(px, py):
-        # Проверка границ и воды
         tile_x = int(px // TILE_SIZE)
         tile_y = int(py // TILE_SIZE)
         if not (0 <= tile_x < MAP_WIDTH and 0 <= tile_y < MAP_HEIGHT):
@@ -430,20 +449,17 @@ def run_game():
         if world[tile_y][tile_x] == "water":
             return False
 
-        # Проверка коллизии с деревьями
         for tree in trees:
             if math.hypot(px - tree["x"], py - tree["y"]) < (
                 tree["radius"] + PLAYER_COLLISION_RADIUS
             ):
                 return False
 
-        # Проверка коллизии с монстрами
         if mob_manager is not None:
             for mob in mob_manager.mobs:
                 if not mob.alive:
                     continue
-                # Используем радиус коллизии моба (примерно MOB_SIZE/2)
-                mob_radius = 24 / 2  # MOB_SIZE // 2
+                mob_radius = 12
                 if math.hypot(px - mob.x, py - mob.y) < (
                     mob_radius + PLAYER_COLLISION_RADIUS
                 ):
@@ -578,7 +594,6 @@ def run_game():
         new_x = max(0, min(new_x, MAP_WIDTH * TILE_SIZE))
         new_y = max(0, min(new_y, MAP_HEIGHT * TILE_SIZE))
 
-        # Раздельные проверки по осям (скольжение вдоль препятствий)
         if is_walkable_player(new_x, player_y):
             player_x = new_x
         if is_walkable_player(player_x, new_y):
@@ -632,9 +647,6 @@ def run_game():
         screen.fill((30, 80, 120))
 
         draw_world()
-
-        # Деревья рисуем ПЕРЕД игроком и мобами (чтобы они были на заднем плане,
-        # если стоят ниже по Y — при желании можно сортировать)
         draw_trees()
 
         mob_manager.draw(screen, camera_x, camera_y)
