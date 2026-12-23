@@ -25,6 +25,7 @@ py -3 -m PyInstaller --noconfirm --onefile --console ^
   --add-data "images;images" ^
   --add-data "sounds;sounds" ^
   --add-data "textures;textures" ^
+  --add-data "textures dereva i drygie;textures dereva i drygie" ^
   Menu.py
 
 echo.
