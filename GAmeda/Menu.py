@@ -27,16 +27,35 @@ screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
 WIDTH, HEIGHT = screen.get_size()
 pygame.display.set_caption("Alconautia")
 
-background = pygame.image.load(resource_path("images/background.png"))
-background = pygame.transform.scale(background, (WIDTH, HEIGHT))
+# --- безопасная загрузка фона ---
+bg_path = resource_path("images/background.png")
+if os.path.exists(bg_path):
+    background = pygame.image.load(bg_path)
+    background = pygame.transform.scale(background, (WIDTH, HEIGHT))
+else:
+    print(f"[MENU] Нет фона: {bg_path}")
+    background = pygame.Surface((WIDTH, HEIGHT))
+    background.fill((20, 30, 60))
 
-pygame.mixer.init()
-pygame.mixer.music.load(resource_path("sounds/menu_music.mp3"))
-pygame.mixer.music.set_volume(0.3)
-pygame.mixer.music.play(-1)
+# --- безопасная инициализация музыки ---
+if not pygame.mixer.get_init():
+    pygame.mixer.init()
 
-button_click_sound = pygame.mixer.Sound(resource_path("sounds/button_click.mp3"))
-button_click_sound.set_volume(1.6)
+music_path = resource_path("sounds/menu_music.mp3")
+if os.path.exists(music_path):
+    pygame.mixer.music.load(music_path)
+    pygame.mixer.music.set_volume(0.3)
+    pygame.mixer.music.play(-1)
+else:
+    print(f"[MENU] Нет музыки: {music_path}")
+
+click_path = resource_path("sounds/button_click.mp3")
+if os.path.exists(click_path):
+    button_click_sound = pygame.mixer.Sound(click_path)
+    button_click_sound.set_volume(1.0)
+else:
+    print(f"[MENU] Нет звука кнопки: {click_path}")
+    button_click_sound = None
 
 
 class Button:
@@ -69,7 +88,8 @@ class Button:
     def click(self, mouse_pos):
         if self.rect.collidepoint(mouse_pos):
             self.timer = 10
-            button_click_sound.play()
+            if button_click_sound:
+                button_click_sound.play()
             return True
         return False
 
@@ -115,7 +135,6 @@ class Sparkle:
 
 
 sparkles = []
-
 for i in range(150):
     sparkles.append(Sparkle())
 
@@ -137,75 +156,110 @@ clock = pygame.time.Clock()
 
 title_font = pygame.font.SysFont("Arial", 88, bold=True)
 
-while running:
 
-    mouse_pos = pygame.mouse.get_pos()
+def run_menu():
+    """Возвращает True, если нужно запустить игру, False — если выйти."""
+    global running
+    running = True
 
-    for event in pygame.event.get():
+    # Перезапускаем музыку меню при возврате из игры
+    if os.path.exists(music_path):
+        try:
+            if not pygame.mixer.get_init():
+                pygame.mixer.init()
+            pygame.mixer.music.load(music_path)
+            pygame.mixer.music.set_volume(0.3)
+            pygame.mixer.music.play(-1)
+        except pygame.error as e:
+            print(f"[MENU] Не удалось включить музыку: {e}")
 
-        if event.type == pygame.QUIT:
-            running = False
+    while running:
+        mouse_pos = pygame.mouse.get_pos()
 
-        if event.type == pygame.KEYDOWN:
-            if event.key == pygame.K_ESCAPE:
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
                 running = False
 
-        if event.type == pygame.MOUSEBUTTONDOWN:
-            if event.button == 1:
+            if event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_ESCAPE:
+                    running = False
 
-                for btn in buttons:
-                    if btn.click(mouse_pos):
-                        print("Нажата кнопка:", btn.text)
+            if event.type == pygame.MOUSEBUTTONDOWN:
+                if event.button == 1:
+                    for btn in buttons:
+                        if btn.click(mouse_pos):
+                            print("Нажата кнопка:", btn.text)
 
-                        if btn == btn_exit:
-                            running = False
+                            if btn == btn_exit:
+                                running = False
 
-                        if btn == btn_play:
-                            pygame.mixer.music.stop()
+                            if btn == btn_play:
+                                pygame.mixer.music.stop()
+                                return True  # запустить игру
 
-                            if getattr(sys, "frozen", False):
-                                log_dir = Path(sys.executable).parent
-                            else:
-                                log_dir = Path(__file__).parent
+                            if btn == btn_settings:
+                                print("Настройки")
 
-                            log_file = log_dir / "error.log"
+                            if btn == btn_authors:
+                                print("Авторы")
 
-                            try:
-                                run_game()
-                            except BaseException:
-                                error_text = traceback.format_exc()
-                                print(error_text)
-                                try:
-                                    with open(log_file, "w", encoding="utf-8") as f:
-                                        f.write(error_text)
-                                except Exception:
-                                    pass
+        for btn in buttons:
+            btn.update()
 
-                            sys.exit()
+        screen.blit(background, (0, 0))
 
-                        if btn == btn_settings:
-                            print("Настройки")
+        for sp in sparkles:
+            sp.update()
+            sp.draw()
 
-                        if btn == btn_authors:
-                            print("Авторы")
+        title = title_font.render("Alconautia", True, (255, 255, 255))
+        screen.blit(title, (left_x, start_y - 240))
 
-    for btn in buttons:
-        btn.update()
+        for btn in buttons:
+            btn.draw()
 
-    screen.blit(background, (0, 0))
+        pygame.display.flip()
+        clock.tick(60)
 
-    for sp in sparkles:
-        sp.update()
-        sp.draw()
+    return False
 
-    title = title_font.render("Alconautia", True, (255, 255, 255))
-    screen.blit(title, (left_x, start_y - 240))
 
-    for btn in buttons:
-        btn.draw()
+# ---------------- ГЛАВНЫЙ ЦИКЛ ----------------
 
-    pygame.display.flip()
-    clock.tick(60)
+while True:
+    want_play = run_menu()
+    if not want_play:
+        break
+
+    # Запуск игры
+    if getattr(sys, "frozen", False):
+        log_dir = Path(sys.executable).parent
+    else:
+        log_dir = Path(__file__).parent
+
+    log_file = log_dir / "error.log"
+
+    try:
+        run_game()
+    except BaseException:
+        error_text = traceback.format_exc()
+        print(error_text)
+        try:
+            with open(log_file, "w", encoding="utf-8") as f:
+                f.write(error_text)
+        except Exception:
+            pass
+
+    # После выхода из игры — возвращаемся в меню
+    # (pygame остаётся инициализированным, main.py вызывает pygame.quit(),
+    #  поэтому переинициализируем при необходимости)
+    pygame.init()
+    if not pygame.mixer.get_init():
+        pygame.mixer.init()
+
+    # Пересоздаём экран, т.к. pygame.quit() его убил
+    screen = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
+    WIDTH, HEIGHT = screen.get_size()
 
 pygame.quit()
 sys.exit()
