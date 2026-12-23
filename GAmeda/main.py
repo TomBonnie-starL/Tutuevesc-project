@@ -349,8 +349,9 @@ def run_game():
     if not TREE_DIR.exists():
         TREE_DIR = Path(resource_path("textures dereva i drygie"))
 
-    TREE_TARGET_HEIGHT = int(TILE_SIZE * 7)      # выше игрока (игрок ~5 тайлов)
-    TREE_COLLISION_RADIUS = TILE_SIZE * 0.55     # радиус ствола
+    TREE_TARGET_HEIGHT = int(TILE_SIZE * 7)
+    # Коллизия ТОЛЬКО по стволу (крона визуальная)
+    TREE_COLLISION_RADIUS = TILE_SIZE * 0.22
 
     tree_images = []
 
@@ -439,7 +440,7 @@ def run_game():
     # ПРОВЕРКА ВОДЫ И ПРЕПЯТСТВИЙ
     # =======================
 
-    PLAYER_COLLISION_RADIUS = TILE_SIZE * 0.35
+    PLAYER_COLLISION_RADIUS = TILE_SIZE * 0.30
 
     def is_walkable_player(px, py):
         tile_x = int(px // TILE_SIZE)
@@ -485,16 +486,6 @@ def run_game():
                 screen_y = int(y * TILE_SIZE - camera_y)
                 screen.blit(textures[tile], (screen_x, screen_y))
 
-    def draw_trees():
-        for tree in trees:
-            image = tree["image"]
-
-            screen_x = int(tree["x"] - camera_x)
-            screen_y = int(tree["y"] - camera_y)
-
-            rect = image.get_rect(midbottom=(screen_x, screen_y))
-            screen.blit(image, rect)
-
     def draw_player():
         if attack_active:
             return
@@ -530,6 +521,57 @@ def run_game():
 
         rect = image.get_rect(midbottom=(screen_x, screen_y))
         screen.blit(image, rect)
+
+    def draw_scene():
+        """Единая отрисовка с сортировкой по Y (снизу вверх)."""
+        drawables = []
+
+        # Деревья
+        for tree in trees:
+            drawables.append((tree["y"], "tree", tree))
+
+        # Мобы
+        for mob in mob_manager.mobs:
+            if mob.alive:
+                drawables.append((mob.y, "mob", mob))
+
+        # Игрок
+        drawables.append((player_y, "player", None))
+
+        # Сортировка: кто ниже по Y, тот рисуется позже (поверх)
+        drawables.sort(key=lambda item: item[0])
+
+        for _, kind, obj in drawables:
+            if kind == "tree":
+                image = obj["image"]
+                sx = int(obj["x"] - camera_x)
+                sy = int(obj["y"] - camera_y)
+                rect = image.get_rect(midbottom=(sx, sy))
+                screen.blit(image, rect)
+
+            elif kind == "mob":
+                mob = obj
+                screen_x = int(mob.x - camera_x)
+                screen_y = int(mob.y - camera_y)
+
+                if mob.mob_type == "hostile":
+                    screen_y += int(math.sin(mob.float_phase) * 14.0)
+                    screen_x += int(math.sin(mob.float_phase * 1.7) * 6.0)
+
+                frames = mob.get_frames()
+                if frames:
+                    image = frames[mob.anim_frame % len(frames)]
+                    flip = (
+                        mob.facing < 0 if mob.mob_type == "peaceful"
+                        else mob.facing > 0
+                    )
+                    if flip:
+                        image = pygame.transform.flip(image, True, False)
+                    texture_rect = image.get_rect(center=(screen_x, screen_y))
+                    screen.blit(image, texture_rect)
+
+            elif kind == "player":
+                draw_player()
 
     log("enter main loop")
 
@@ -647,12 +689,9 @@ def run_game():
         screen.fill((30, 80, 120))
 
         draw_world()
-        draw_trees()
+        draw_scene()
 
-        mob_manager.draw(screen, camera_x, camera_y)
         combat_manager.draw(screen, camera_x, camera_y)
-
-        draw_player()
         draw_attack()
         mob_manager.draw_player_health(screen)
 
