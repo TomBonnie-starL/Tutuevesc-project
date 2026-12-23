@@ -129,58 +129,6 @@ def run_game():
 
     world = [["water"] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
 
-
-        # =======================
-        # Д генерация деревьев
-        # =======================
-
-        tree_rng = random.Random(WORLD_SEED)
-
-    trees = []
-
-    TREE_CHANCE = 0.045
-    TREE_MIN_DISTANCE = TILE_SIZE * 2
-
-    for y in range(MAP_HEIGHT):
-        for
-    x in range(MAP_WIDTH):
-
-    # расти на земле
-    if world[y][x] != "grass":
-        continue
-
-    # шанс рождения
-    if tree_rng.random() > TREE_CHANCE:
-        continue
-
-    tree_x = x * TILE_SIZE + TILE_SIZE // 2
-    tree_y = y * TILE_SIZE + TILE_SIZE // 2
-
-    # и росстояние между ними
-    too_close = False
-
-    for tree in trees:
-        distance = math.hypot(
-            tree["x"] - tree_x,
-            tree["y"] - tree_y
-        )
-
-        if distance < TREE_MIN_DISTANCE:
-            too_close = True
-            break
-
-        if too_close:
-            continue
-
-        tree_image = tree_rng.choice(tree_images)
-
-        trees.append({
-            "x": tree_x,
-            "y": tree_y,
-            "image": tree_image
-        })
-
-
     elevation_map = [[0.0] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
     moisture_map = [[0.0] * MAP_WIDTH for _ in range(MAP_HEIGHT)]
 
@@ -393,43 +341,119 @@ def run_game():
     camera_x = 0
     camera_y = 0
 
-
     # =======================
     # Загрузка деревьев
     # =======================
 
     TREE_DIR = Path(__file__).parent / "textures"
 
+    # Деревья должны быть БОЛЬШЕ игрока (игрок ~5 тайлов в высоту)
+    TREE_TARGET_HEIGHT = int(TILE_SIZE * 7)   # выше игрока
+    TREE_COLLISION_RADIUS = TILE_SIZE * 0.55  # радиус ствола для коллизии
+
     tree_images = []
 
     for filename in ["tree_1.png", "tree_2.png", "tree_3.png"]:
         path = TREE_DIR / filename
-
         image = pygame.image.load(str(path)).convert_alpha()
+
+        # Масштабируем дерево под TREE_TARGET_HEIGHT
+        w, h = image.get_size()
+        scale = TREE_TARGET_HEIGHT / h
+        new_w = max(1, int(w * scale))
+        new_h = max(1, int(h * scale))
+        image = pygame.transform.scale(image, (new_w, new_h))
 
         tree_images.append(image)
 
+    # =======================
+    # ГЕНЕРАЦИЯ ДЕРЕВЬЕВ (после загрузки текстур!)
+    # =======================
 
+    tree_rng = random.Random(WORLD_SEED)
 
+    trees = []
+
+    TREE_CHANCE = 0.045
+    TREE_MIN_DISTANCE = TILE_SIZE * 2
+
+    for y in range(MAP_HEIGHT):
+        for x in range(MAP_WIDTH):
+            # расти только на земле
+            if world[y][x] != "grass":
+                continue
+
+            # шанс рождения
+            if tree_rng.random() > TREE_CHANCE:
+                continue
+
+            tree_x = x * TILE_SIZE + TILE_SIZE // 2
+            tree_y = y * TILE_SIZE + TILE_SIZE // 2
+
+            # проверка расстояния между деревьями
+            too_close = False
+            for tree in trees:
+                distance = math.hypot(
+                    tree["x"] - tree_x,
+                    tree["y"] - tree_y
+                )
+                if distance < TREE_MIN_DISTANCE:
+                    too_close = True
+                    break
+
+            if too_close:
+                continue
+
+            tree_image = tree_rng.choice(tree_images)
+
+            trees.append({
+                "x": tree_x,
+                "y": tree_y,
+                "image": tree_image,
+                "radius": TREE_COLLISION_RADIUS
+            })
+
+    log(f"trees generated: {len(trees)}")
 
     # =======================
-    # ПРОВЕРКА ВОДЫ (ЗАПРЕТ ВХОДА)
+    # ПРОВЕРКА ВОДЫ И ПРЕПЯТСТВИЙ
     # =======================
+
+    PLAYER_COLLISION_RADIUS = TILE_SIZE * 0.35
 
     def is_walkable_player(px, py):
+        # Проверка границ и воды
         tile_x = int(px // TILE_SIZE)
         tile_y = int(py // TILE_SIZE)
         if not (0 <= tile_x < MAP_WIDTH and 0 <= tile_y < MAP_HEIGHT):
             return False
-        return world[tile_y][tile_x] != "water"
+        if world[tile_y][tile_x] == "water":
+            return False
+
+        # Проверка коллизии с деревьями
+        for tree in trees:
+            if math.hypot(px - tree["x"], py - tree["y"]) < (
+                tree["radius"] + PLAYER_COLLISION_RADIUS
+            ):
+                return False
+
+        # Проверка коллизии с монстрами
+        if mob_manager is not None:
+            for mob in mob_manager.mobs:
+                if not mob.alive:
+                    continue
+                # Используем радиус коллизии моба (примерно MOB_SIZE/2)
+                mob_radius = 24 / 2  # MOB_SIZE // 2
+                if math.hypot(px - mob.x, py - mob.y) < (
+                    mob_radius + PLAYER_COLLISION_RADIUS
+                ):
+                    return False
+
+        return True
 
     # =======================
     # ОТРИСОВКА
     # =======================
-
-
-
-
 
     def draw_world():
         start_x = max(0, int(camera_x // TILE_SIZE))
@@ -444,6 +468,16 @@ def run_game():
                 screen_x = int(x * TILE_SIZE - camera_x)
                 screen_y = int(y * TILE_SIZE - camera_y)
                 screen.blit(textures[tile], (screen_x, screen_y))
+
+    def draw_trees():
+        for tree in trees:
+            image = tree["image"]
+
+            screen_x = int(tree["x"] - camera_x)
+            screen_y = int(tree["y"] - camera_y)
+
+            rect = image.get_rect(midbottom=(screen_x, screen_y))
+            screen.blit(image, rect)
 
     def draw_player():
         if attack_active:
@@ -544,6 +578,7 @@ def run_game():
         new_x = max(0, min(new_x, MAP_WIDTH * TILE_SIZE))
         new_y = max(0, min(new_y, MAP_HEIGHT * TILE_SIZE))
 
+        # Раздельные проверки по осям (скольжение вдоль препятствий)
         if is_walkable_player(new_x, player_y):
             player_x = new_x
         if is_walkable_player(player_x, new_y):
@@ -598,23 +633,9 @@ def run_game():
 
         draw_world()
 
-        # =======================
-        # отрисовка деревьев
-        # =======================
-
-        def draw_trees():
-
-            for tree in trees:
-                image = tree["image"]
-
-                screen_x = int(tree["x"] - camera_x)
-                screen_y = int(tree["y"] - camera_y)
-
-                rect = image.get_rect(
-                    midbottom=(screen_x, screen_y)
-                )
-
-                screen.blit(image, rect)
+        # Деревья рисуем ПЕРЕД игроком и мобами (чтобы они были на заднем плане,
+        # если стоят ниже по Y — при желании можно сортировать)
+        draw_trees()
 
         mob_manager.draw(screen, camera_x, camera_y)
         combat_manager.draw(screen, camera_x, camera_y)
@@ -628,14 +649,8 @@ def run_game():
     log("=== run_game end ===")
     pygame.quit()
 
+
 # ура Деревья
-
-
-
-
-
-
-
 
 
 if __name__ == "__main__":
